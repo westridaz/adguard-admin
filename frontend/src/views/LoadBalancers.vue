@@ -374,6 +374,10 @@ const formZone = computed(() => zones.value.find((z) => z.id === form.value.zone
 const formIpvs = computed(() => form.value.mode === 'ipvs')
 // IPVS mode has no address of its own: the VIP *is* the service, so it is required.
 const formMissingVip = computed(() => formIpvs.value && !!form.value.zone_id && !formZone.value?.vip)
+// IPVS direct routing is IPv4 only; a zone with an IPv6 VIP must use dnsdist.
+const formIpv6Zone = computed(() => !!formZone.value?.vip6)
+const formIpvsBlocked = computed(() => formIpvs.value && formIpv6Zone.value)
+watch(formIpv6Zone, (v) => { if (v && !editing.value && form.value.mode === 'ipvs') form.value.mode = 'dnsdist' })
 const agentChoices = computed(() => {
   // Hosts in the chosen zone first, then the rest, so a mismatch is a visible choice.
   const z = form.value.zone_id
@@ -754,7 +758,7 @@ onMounted(load)
     <div class="form-row" style="margin-top:12px">
       <label>Mode</label>
       <select v-model="form.mode" :disabled="!!editing">
-        <option v-for="m in MODES" :key="m.value" :value="m.value">{{ m.label }} — {{ m.hint }}</option>
+        <option v-for="m in MODES" :key="m.value" :value="m.value" :disabled="m.value === 'ipvs' && formIpv6Zone">{{ m.label }} — {{ m.hint }}</option>
       </select>
       <div class="hint">
         <template v-if="formIpvs">
@@ -765,6 +769,7 @@ onMounted(load)
           The balancer forwards to every enabled AdGuard server in the zone. A host that also runs AdGuard keeps it as a backend on loopback.
         </template>
       </div>
+      <div v-if="formIpv6Zone" class="hint" style="margin-top:6px">This zone has an IPv6 VIP, which IPVS direct routing cannot carry, so only dnsdist is available. Clear the zone's IPv6 VIP to use IPVS.</div>
       <div v-if="formMissingVip" class="alert alert-error" style="margin-top:10px">IPVS mode needs a VIP on the zone. Set one under <router-link to="/zones">Zones</router-link> first.</div>
     </div>
     <div class="form-row checkbox-row" style="margin-top:12px">
@@ -884,7 +889,7 @@ onMounted(load)
     </div>
     <template #footer>
       <button class="btn" @click="showModal = false">Cancel</button>
-      <button class="btn btn-primary" :disabled="saving || !form.name || !form.zone_id || !form.agent_id || formMissingVip" @click="save">
+      <button class="btn btn-primary" :disabled="saving || !form.name || !form.zone_id || !form.agent_id || formMissingVip || formIpvsBlocked" @click="save">
         <span v-if="saving" class="spinner"></span><span>Save</span>
       </button>
     </template>
