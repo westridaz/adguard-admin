@@ -48,7 +48,7 @@ onUnmounted(() => {
 
 <template>
   <div class="action-menu" ref="root">
-    <button class="btn btn-sm btn-icon" :aria-expanded="open" title="Actions" @click.stop="toggle">⋯</button>
+    <button class="btn btn-sm btn-icon" :aria-expanded="open" title="Actions" @click="toggle">⋯</button>
     <!-- close after an item's own handler runs (events bubble up to here) -->
     <div v-if="open" ref="menuEl" class="menu" :style="menuStyle" @click="close">
       <slot />
