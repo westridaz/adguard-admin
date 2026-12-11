@@ -5,7 +5,7 @@ from sqlmodel import func, select
 
 from ..deps import CurrentUser, RequireEditor, SessionDep
 from ..hosts import ensure_zone_vrrp
-from ..models import DNSRecord, ForwardZone, LoadBalancer, Server, Upstream, Zone
+from ..models import DNSRecord, ForwardZone, LbMode, LoadBalancer, Server, Upstream, Zone
 from ..schemas import ZoneCreate, ZoneRead, ZoneUpdate
 
 router = APIRouter(prefix="/api/zones", tags=["zones"])
@@ -31,7 +31,7 @@ def _to_read(session, zone: Zone) -> ZoneRead:
     ).one()
     return ZoneRead(
         id=zone.id, name=zone.name, slug=zone.slug, description=zone.description,
-        vip=zone.vip, vrrp_router_id=zone.vrrp_router_id,
+        vip=zone.vip, vip6=zone.vip6, vrrp_router_id=zone.vrrp_router_id,
         created_at=zone.created_at, server_count=server_count, record_count=record_count,
         load_balancer_count=lb_count,
     )
@@ -49,12 +49,12 @@ def create_zone(payload: ZoneCreate, _: RequireEditor, session: SessionDep):
         raise HTTPException(status_code=409, detail="Zone name or slug already exists")
     zone = Zone(
         name=payload.name, slug=slug, description=payload.description,
-        vip=payload.vip, vrrp_router_id=payload.vrrp_router_id,
+        vip=payload.vip, vip6=payload.vip6, vrrp_router_id=payload.vrrp_router_id,
     )
     session.add(zone)
     session.commit()
     session.refresh(zone)
-    if zone.vip:
+    if zone.vip or zone.vip6:
         ensure_zone_vrrp(session, zone)
     return _to_read(session, zone)
 
@@ -67,12 +67,19 @@ def update_zone(zone_id: int, payload: ZoneUpdate, _: RequireEditor, session: Se
     data = payload.model_dump(exclude_unset=True)
     if "slug" in data and data["slug"]:
         data["slug"] = slugify(data["slug"])
+    if data.get("vip6") and session.exec(
+        select(LoadBalancer).where(LoadBalancer.zone_id == zone.id, LoadBalancer.mode == LbMode.ipvs)
+    ).first():
+        raise HTTPException(
+            status_code=400,
+            detail="An IPv6 VIP is not supported in IPVS mode; this zone balances with IPVS direct routing",
+        )
     for key, value in data.items():
         setattr(zone, key, value)
     session.add(zone)
     session.commit()
     session.refresh(zone)
-    if zone.vip:
+    if zone.vip or zone.vip6:
         # A VIP needs a router id and a VRRP password; generate them once so
         # every balancer in the zone renders the same instance.
         ensure_zone_vrrp(session, zone)

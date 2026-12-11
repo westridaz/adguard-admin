@@ -74,6 +74,7 @@ _ADDED_COLUMNS = {
     },
     "zone": {
         "vip": "TEXT",
+        "vip6": "TEXT",
         "vrrp_router_id": "INTEGER",
         "vrrp_auth_enc": "TEXT",
     },

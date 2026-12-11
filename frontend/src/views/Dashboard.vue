@@ -194,7 +194,8 @@ const tiles = computed(() => {
             <span v-if="zoneCard(z).mode" class="badge" :class="'mode-' + zoneCard(z).mode">{{ zoneCard(z).mode }}</span>
           </div>
           <div v-if="z.vip" class="vip" style="margin-top:8px">{{ z.vip }}</div>
-          <div v-if="z.vip" class="row">
+          <div v-if="z.vip6" class="vip" :style="{ marginTop: z.vip ? '2px' : '8px' }">{{ z.vip6 }}</div>
+          <div v-if="z.vip || z.vip6" class="row">
             <span class="muted">VIP owner</span>
             <strong v-if="zoneCard(z).owner">{{ zoneCard(z).owner }}</strong>
             <span v-else-if="!zoneCard(z).balancers" style="color:var(--amber)">no balancer</span>

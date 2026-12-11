@@ -95,9 +95,10 @@ backend stays in the table at weight 0, which is what the page shows as
 - **Backend names** (`<server>-<id>`), the dnsdist API key and console key, the
   VRRP router id and password.
 
-**Set per zone (Zones page):** the **VIP** in CIDR form (`10.0.0.53/24`) and,
-optionally, the **VRRP router id** (1-255). Removing the VIP tells every
-balancer in the zone to stand down keepalived.
+**Set per zone (Zones page):** the **VIP** in CIDR form (`10.0.0.53/24`), an
+optional **IPv6 VIP** (`2001:db8::53/64`) and, optionally, the **VRRP router id**
+(1-255). Removing both VIPs tells every balancer in the zone to stand down
+keepalived. See [IPv6](#ipv6) for how the second address behaves.
 
 **Set per balancer (Load balancers page):**
 
@@ -105,7 +106,7 @@ balancer in the zone to stand down keepalived.
 |---|---|---|
 | Mode | `dnsdist` | `dnsdist` or `ipvs`. One mode per zone. |
 | Scheduler (IPVS) | `wlc` | `rr`, `wrr`, `lc`, `wlc`, `sh`. The health check reuses the interval and retry settings below. |
-| Listen addresses (dnsdist) | `0.0.0.0:53` | One per line; IPv6 as `[::]:53`. |
+| Listen addresses (dnsdist) | `0.0.0.0:53` | One per line; IPv6 as `[::]:53`. A zone with an IPv6 VIP gets `[::]:53` added automatically unless an IPv6 listener is already listed. |
 | Policy | `leastOutstanding` | Also `roundrobin`, `wrandom` (weights), `whashed`, `firstAvailable` (order). |
 | ECS | on | Forward the client's address as EDNS Client Subnet. See the caveat below. |
 | Cache | off | dnsdist packet cache. Off because AdGuard already caches and a front cache undercounts AdGuard's statistics. |
@@ -159,13 +160,40 @@ per-client rules, use **IPVS mode** for that zone, keep those clients pointed at
 an AdGuard server directly, or put the rules in blocklists that apply to
 everyone.
 
+## IPv6
+
+A zone can carry an IPv4 VIP, an IPv6 VIP, or both (dual-stack). VRRP cannot mix
+address families in one instance, so the agent renders two keepalived
+instances with the same router id and priority and puts them in a
+`vrrp_sync_group`: one balancer holds both addresses, and a failure of either
+moves both.
+
+- **dnsdist mode only.** IPVS direct routing needs ARP suppression on the
+  backends and Linux has no IPv6 equivalent of `arp_ignore`, so the API refuses
+  an IPv6 VIP on a zone that balances with IPVS.
+- **The IPv6 instance uses multicast VRRP** (`ff02::12`, from the interface's
+  link-local address) with no authentication: VRRPv3 dropped it. The balancers
+  must share a Layer 2 segment that passes IPv6 multicast (MLD snooping
+  switches included). The IPv4 instance keeps its unicast peers and password.
+- **Backends stay IPv4.** dnsdist answers IPv6 clients on the IPv6 VIP and
+  proxies to the zone's AdGuard servers over their existing addresses, so
+  AdGuard hosts need no IPv6 address. AdGuard then sees the balancer's address as
+  the client, as it already does in dnsdist mode.
+- **Allow your IPv6 clients in the ACL.** The default ACL covers `::1/128`,
+  `fc00::/7` and `fe80::/10` only. Add your global prefix (for example
+  `2001:db8::/32`) to the balancer's ACL or those clients are refused.
+- The host needs IPv6 enabled on the VIP interface; the agent refuses to
+  converge when `net.ipv6.conf.<iface>.disable_ipv6` is 1.
+- The VIP must be a global or unique-local address, not link-local.
+
 ## Requirements and ports
 
 - A dnsdist balancer host needs **53/udp and 53/tcp** free (the agent moves a
   co-located AdGuard to loopback:5335 automatically). An IPVS director needs
   the `ip_vs` kernel module (loaded by the agent; present in stock Debian,
   Ubuntu and Fedora kernels). Any VIP needs **VRRP (IP protocol 112)** between
-  the zone's hosts, sent as unicast to the other balancers' addresses.
+  the zone's hosts, sent as unicast to the other balancers' addresses (the IPv6
+  VIP uses IPv6 multicast instead; see [IPv6](#ipv6)).
 - In IPVS mode the director and every backend must share a Layer 2 segment;
   clients may be anywhere routed to the VIP.
 - **Containers (Proxmox LXC and similar).** A container cannot load kernel

@@ -241,6 +241,13 @@ Spec:
 characters. `peers` are unicast peers (the other balancers in the zone).
 `check_dns` empty disables the track script.
 
+Optional `"vip6":"2001:db8::53/64"` adds an IPv6 VIP. `vip` must be IPv4 and
+`vip6` IPv6; `vip` may be `""` when `vip6` is set. The IPv6 VIP gets its own
+`vrrp_instance adguard_admin6_<router_id>` (multicast, no `unicast_*`, no
+`authentication`), and when both are set the two instances are put in
+`vrrp_sync_group adguard_admin_sync_<router_id>`. `vip6` is refused together
+with an `ipvs` block. The converge fails when `disable_ipv6` is 1 on the interface.
+
 Rendered `/etc/keepalived/keepalived.conf`:
 ```
 global_defs { enable_script_security script_user root }
@@ -261,7 +268,9 @@ Status:
 {"state":"ready","desired_hash":"<hex>","applied_hash":"<hex>","version":"2.2.8",
  "message":"","last_change":"...","vip_owner":true,"interface":"eth0"}
 ```
-`vip_owner` is true when the VIP address is currently assigned to a local interface.
+`vip_owner` is true when the VIP address is currently assigned to a local interface
+(for an IPv6-only spec, when the IPv6 VIP is). With `vip6` set the status also carries
+`vip6_owner`.
 
 #### `POST /v1/services/{adguard|dnsdist|keepalived}/restart` → `{"ok":true,"message":""}`
 #### `GET /v1/logs?service={adguard|dnsdist|keepalived|agent}&lines=200` → `{"lines":["..."]}` (max 2000)
@@ -323,7 +332,7 @@ Agent          id, name, url, zone_id, address, port, hostname, os, arch, versio
                info (json), health (json), created_at
 Server         + agent_id, dns_port (53), expose_web_ui (false), agent_state (json AdGuardStatus),
                lb_state (json: {"up": n, "down": n, "drained": n, "qps": x, "balancers": [{"id","name","state","qps","drained"}]})
-Zone           + vip (CIDR or null), vrrp_router_id (int, default = 50 + zone id), vrrp_auth_enc
+Zone           + vip (IPv4 CIDR or null), vip6 (IPv6 CIDR or null), vrrp_router_id (int, default = 50 + zone id), vrrp_auth_enc
 LoadBalancer   id, name, zone_id, agent_id, enabled, install_method, image,
                listen_addresses (json), policy, ecs, cache_enabled, cache_max_entries,
                hc_name, hc_interval_s, hc_max_failures, hc_rise, hc_mode, acl (json),
@@ -392,7 +401,7 @@ LoadBalancerCreate = {name, zone_id, agent_id, enabled?, install_method?, image?
    policy?, ecs?, cache_enabled?, cache_max_entries?, hc_*?, acl?, vrrp_priority?, vip_interface?}
 LoadBalancerUpdate = every field optional.
 
-ZoneRead/Create/Update  + vip, vrrp_router_id   (plus ZoneRead.load_balancer_count)
+ZoneRead/Create/Update  + vip, vip6, vrrp_router_id   (plus ZoneRead.load_balancer_count)
 ServerRead              + agent_id, dns_port, expose_web_ui, agent_state, lb_state
 ServerCreate/Update     + dns_port, expose_web_ui (agent_id is set by enrollment, read-only)
 

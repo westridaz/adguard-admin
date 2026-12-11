@@ -54,7 +54,7 @@ async function create() {
   if (f.connect_address && f.connect_address.trim()) payload.connect_address = f.connect_address.trim()
   if (f.agent_port) payload.agent_port = Number(f.agent_port)
   if (f.role_dnsdist) payload.lb_mode = f.lb_mode || 'dnsdist'
-  if (f.role_dnsdist && formZone.value?.vip) payload.vrrp_priority = Number(f.vrrp_priority) || 100
+  if (f.role_dnsdist && (formZone.value?.vip || formZone.value?.vip6)) payload.vrrp_priority = Number(f.vrrp_priority) || 100
   try {
     const { data } = await api.post('/provision/tokens', payload)
     result.value = data
@@ -209,12 +209,12 @@ onMounted(() => {
           <input v-model.number="form.agent_port" type="number" min="1" max="65535" placeholder="8443" />
         </div>
       </div>
-      <div class="form-row" v-if="form.role_dnsdist && formZone?.vip">
-        <label>VRRP priority for {{ formZone.vip }}</label>
+      <div class="form-row" v-if="form.role_dnsdist && (formZone?.vip || formZone?.vip6)">
+        <label>VRRP priority for {{ [formZone.vip, formZone.vip6].filter(Boolean).join(' + ') }}</label>
         <input v-model.number="form.vrrp_priority" type="number" min="1" max="254" placeholder="100" />
         <div class="hint">The balancer with the highest priority holds the zone's VIP; the others stand by.</div>
       </div>
-      <div class="hint" v-else-if="form.role_dnsdist && form.zone_id && !formZone?.vip" style="margin-bottom:12px">
+      <div class="hint" v-else-if="form.role_dnsdist && form.zone_id && !formZone?.vip && !formZone?.vip6" style="margin-bottom:12px">
         This zone has no VIP yet. Add one under <router-link to="/zones">Zones</router-link> so clients can use a single address.
       </div>
       <template v-if="form.role_adguard">

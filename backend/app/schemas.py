@@ -15,6 +15,7 @@ from .validators import (
     validate_router_id,
     validate_server_url,
     validate_vip,
+    validate_vip6,
 )
 from .models import (
     AgentRole,
@@ -79,6 +80,7 @@ class ZoneRead(BaseModel):
     slug: str
     description: Optional[str]
     vip: Optional[str] = None
+    vip6: Optional[str] = None
     vrrp_router_id: Optional[int] = None
     created_at: datetime
     server_count: int = 0
@@ -93,12 +95,18 @@ class ZoneCreate(BaseModel):
     slug: Optional[str] = None
     description: Optional[str] = None
     vip: Optional[str] = None
+    vip6: Optional[str] = None
     vrrp_router_id: Optional[int] = None
 
     @field_validator("vip")
     @classmethod
     def _check_vip(cls, v: Optional[str]) -> Optional[str]:
         return validate_vip(v)
+
+    @field_validator("vip6")
+    @classmethod
+    def _check_vip6(cls, v: Optional[str]) -> Optional[str]:
+        return validate_vip6(v)
 
     @field_validator("vrrp_router_id")
     @classmethod
@@ -111,12 +119,18 @@ class ZoneUpdate(BaseModel):
     slug: Optional[str] = None
     description: Optional[str] = None
     vip: Optional[str] = None
+    vip6: Optional[str] = None
     vrrp_router_id: Optional[int] = None
 
     @field_validator("vip")
     @classmethod
     def _check_vip(cls, v: Optional[str]) -> Optional[str]:
         return validate_vip(v)
+
+    @field_validator("vip6")
+    @classmethod
+    def _check_vip6(cls, v: Optional[str]) -> Optional[str]:
+        return validate_vip6(v)
 
     @field_validator("vrrp_router_id")
     @classmethod
@@ -712,6 +726,7 @@ class LoadBalancerRead(BaseModel):
     mode: LbMode = LbMode.dnsdist
     ipvs_algo: IpvsAlgo = IpvsAlgo.wlc
     vip: Optional[str] = None
+    vip6: Optional[str] = None
     status: SyncStatus
     in_sync: bool
     last_synced: Optional[datetime]

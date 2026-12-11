@@ -135,20 +135,35 @@ def validate_cidr(value: str, *, field: str = "cidr") -> str:
     return str(net)
 
 
-def validate_vip(value: str | None, *, field: str = "vip") -> str | None:
-    """A virtual IP with its prefix, e.g. 10.0.0.53/24. Empty clears it."""
+def validate_vip(value: str | None, *, field: str = "vip", family: int = 4) -> str | None:
+    """A virtual IP with its prefix, e.g. 10.0.0.53/24 or 2001:db8::53/64.
+
+    `family` is 4 or 6: a zone carries one VIP per address family (VRRP runs a
+    separate instance for each), so each field only takes its own family.
+    Empty clears it.
+    """
+    example = "10.0.0.53/24" if family == 4 else "2001:db8::53/64"
     if value is None or not value.strip():
         return None
     value = value.strip()
     if "/" not in value:
-        raise ValidationError(f"{field} must include a prefix length, e.g. 10.0.0.53/24")
+        raise ValidationError(f"{field} must include a prefix length, e.g. {example}")
     try:
         iface = ipaddress.ip_interface(value)
     except ValueError as exc:
         raise ValidationError(f"{field} must be an IP address with prefix (got {value!r})") from exc
+    if iface.version != family:
+        raise ValidationError(f"{field} must be an IPv{family} address, e.g. {example} (got {value!r})")
     if iface.ip.is_unspecified or iface.ip.is_loopback or iface.ip.is_multicast:
         raise ValidationError(f"{field} must be a unicast address")
+    if iface.version == 6 and iface.ip.is_link_local:
+        raise ValidationError(f"{field} must not be a link-local address")
     return str(iface)
+
+
+def validate_vip6(value: str | None, *, field: str = "vip6") -> str | None:
+    """The IPv6 VIP of a zone (see validate_vip)."""
+    return validate_vip(value, field=field, family=6)
 
 
 def validate_router_id(value: int | None, *, field: str = "vrrp_router_id") -> int | None:

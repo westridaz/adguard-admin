@@ -11,6 +11,8 @@ from app.validators import (
     validate_host,
     validate_port,
     validate_server_url,
+    validate_vip,
+    validate_vip6,
 )
 
 
@@ -99,3 +101,35 @@ def test_format_host_port_brackets_ipv6():
     assert format_host_port("fd00::1", 443) == "[fd00::1]:443"
     assert format_host_port("10.0.0.1", 3000) == "10.0.0.1:3000"
     assert format_host_port("example.com", 80) == "example.com:80"
+
+
+# --------------------------------------------------------------------------- #
+# VIPs: one per address family
+# --------------------------------------------------------------------------- #
+def test_vip_is_ipv4_and_vip6_is_ipv6():
+    assert validate_vip("10.0.0.53/24") == "10.0.0.53/24"
+    assert validate_vip6("2001:DB8::53/64") == "2001:db8::53/64"  # normalised
+    assert validate_vip6("fd00::53/64") == "fd00::53/64"          # ULA is fine
+    assert validate_vip(None) is None and validate_vip("  ") is None
+    assert validate_vip6(None) is None and validate_vip6("") is None
+
+
+@pytest.mark.parametrize("value", [
+    "2001:db8::53/64",   # wrong family for vip
+    "10.0.0.53",         # no prefix
+    "0.0.0.0/0", "127.0.0.1/8", "224.0.0.1/24",
+])
+def test_vip_rejects(value):
+    with pytest.raises(ValidationError):
+        validate_vip(value)
+
+
+@pytest.mark.parametrize("value", [
+    "10.0.0.53/24",      # wrong family for vip6
+    "2001:db8::53",      # no prefix
+    "::/0", "::1/128", "ff02::12/64",
+    "fe80::1/64",        # link-local VRRP source, never a service address
+])
+def test_vip6_rejects(value):
+    with pytest.raises(ValidationError):
+        validate_vip6(value)

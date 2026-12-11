@@ -134,6 +134,10 @@ class Zone(SQLModel, table=True):
     # One virtual IP per zone (CIDR, e.g. 10.0.0.53/24), floated between the
     # zone's load balancers by VRRP. Null means no VIP.
     vip: Optional[str] = None
+    # Optional second VIP for IPv6 (CIDR, e.g. 2001:db8::53/64). VRRP keeps a
+    # separate instance per address family; the two are kept in one sync group
+    # so they always fail over together.
+    vip6: Optional[str] = None
     # VRRP router id shared by every balancer in the zone (1-255).
     vrrp_router_id: Optional[int] = None
     # VRRP authentication password (up to 8 chars), generated, Fernet-encrypted.

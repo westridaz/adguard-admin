@@ -216,6 +216,49 @@ def test_zone_vip_validation_and_vrrp_bootstrap(client, editor_headers, session,
     assert r.status_code == 200 and r.json()["vip"] is None
 
 
+def test_zone_ipv6_vip_validation_and_vrrp_bootstrap(client, editor_headers, session, zone):
+    url = f"/api/zones/{zone.id}"
+    # Each field takes its own family only.
+    assert client.patch(url, json={"vip6": "10.0.0.53/24"}, headers=editor_headers).status_code == 422
+    assert client.patch(url, json={"vip": "2001:db8::53/64"}, headers=editor_headers).status_code == 422
+    assert client.patch(url, json={"vip6": "2001:db8::53"}, headers=editor_headers).status_code == 422
+    assert client.patch(url, json={"vip6": "fe80::1/64"}, headers=editor_headers).status_code == 422
+    r = client.patch(url, json={"vip6": "2001:db8::53/64"}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["vip6"] == "2001:db8::53/64" and r.json()["vip"] is None
+    # An IPv6-only zone still gets its VRRP router id and password.
+    assert 1 <= r.json()["vrrp_router_id"] <= 255
+    session.expire_all()
+    assert session.get(type(zone), zone.id).vrrp_auth_enc
+    r = client.patch(url, json={"vip": "10.0.0.53/24"}, headers=editor_headers)
+    assert r.json()["vip"] == "10.0.0.53/24" and r.json()["vip6"] == "2001:db8::53/64"
+    r = client.patch(url, json={"vip6": None}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["vip6"] is None and r.json()["vip"] == "10.0.0.53/24"
+
+
+def test_ipv6_vip_is_refused_in_ipvs_mode(client, editor_headers, session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    make_server(session, "dns-a", zone, agent)
+    url = f"/api/zones/{zone.id}"
+    client.patch(url, json={"vip": "10.0.0.53/24", "vip6": "2001:db8::53/64"}, headers=editor_headers)
+    body = {"name": "lb-a", "zone_id": zone.id, "agent_id": agent.id, "mode": "ipvs"}
+    r = client.post("/api/load-balancers", json=body, headers=editor_headers)
+    assert r.status_code == 400 and "IPv6" in r.json()["detail"]
+    # Dropping the IPv6 VIP lets IPVS through, and then the zone refuses it back.
+    client.patch(url, json={"vip6": None}, headers=editor_headers)
+    assert client.post("/api/load-balancers", json=body, headers=editor_headers).status_code == 201
+    r = client.patch(url, json={"vip6": "2001:db8::53/64"}, headers=editor_headers)
+    assert r.status_code == 400 and "IPVS" in r.json()["detail"]
+
+
+def test_load_balancer_read_carries_the_zone_ipv6_vip(client, editor_headers, viewer_headers, session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    make_server(session, "dns-a", zone, agent)
+    client.patch(f"/api/zones/{zone.id}", json={"vip": "10.0.0.53/24", "vip6": "2001:db8::53/64"}, headers=editor_headers)
+    r = client.post("/api/load-balancers", json={"name": "lb-a", "zone_id": zone.id, "agent_id": agent.id}, headers=editor_headers)
+    assert r.status_code == 201, r.text
+    assert r.json()["vip"] == "10.0.0.53/24" and r.json()["vip6"] == "2001:db8::53/64"
+
+
 def test_agent_managed_server_connection_fields_are_read_only(client, editor_headers, session, zone):
     agent = make_agent(session, zone=zone)
     s = make_server(session, "dns-a", zone, agent)

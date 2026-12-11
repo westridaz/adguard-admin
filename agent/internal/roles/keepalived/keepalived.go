@@ -1,5 +1,7 @@
-// Package keepalived renders and runs a VRRP instance for a zone's virtual IP,
-// and, in IPVS mode, the kernel load balancer behind it (direct routing).
+// Package keepalived renders and runs the VRRP instances for a zone's virtual
+// IPs (one per address family, kept in a sync group so they fail over
+// together), and, in IPVS mode, the kernel load balancer behind the IPv4 VIP
+// (direct routing).
 package keepalived
 
 import (
@@ -76,8 +78,12 @@ type IPVSSpec struct {
 
 // Spec is the desired state.
 type Spec struct {
-	Enabled   bool      `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// VIP is the IPv4 virtual address with prefix, VIP6 the IPv6 one. Either may
+	// be empty but not both. Each gets its own VRRP instance: VRRP cannot mix
+	// address families in one instance.
 	VIP       string    `json:"vip"`
+	VIP6      string    `json:"vip6,omitempty"`
 	Interface string    `json:"interface"`
 	RouterID  int       `json:"router_id"`
 	Priority  int       `json:"priority"`
@@ -153,6 +159,7 @@ func (r *Role) Decode(raw []byte) (any, error) {
 	var in struct {
 		Enabled   *bool    `json:"enabled"`
 		VIP       string   `json:"vip"`
+		VIP6      string   `json:"vip6"`
 		Interface string   `json:"interface"`
 		RouterID  int      `json:"router_id"`
 		Priority  int      `json:"priority"`
@@ -180,14 +187,21 @@ func (r *Role) Decode(raw []byte) (any, error) {
 	if !s.Enabled {
 		return s, nil
 	}
-	vipIP, _, err := net.ParseCIDR(in.VIP)
-	if err != nil {
-		return nil, fmt.Errorf("vip %q must be an address with prefix, e.g. 10.0.0.53/24", in.VIP)
+	// The IPv4 VIP is optional only when there is an IPv6 one (an IPv6-only zone).
+	var vipIP net.IP
+	if in.VIP != "" || in.VIP6 == "" {
+		if err := checkVIP(in.VIP, 4); err != nil {
+			return nil, err
+		}
+		vipIP, _, _ = net.ParseCIDR(in.VIP)
+		s.VIP = in.VIP
 	}
-	if vipIP.IsUnspecified() || vipIP.IsLoopback() || vipIP.IsMulticast() {
-		return nil, errors.New("vip must be a unicast address")
+	if in.VIP6 != "" {
+		if err := checkVIP(in.VIP6, 6); err != nil {
+			return nil, err
+		}
+		s.VIP6 = in.VIP6
 	}
-	s.VIP = in.VIP
 	if in.Interface != "" && !ifaceRE.MatchString(in.Interface) {
 		return nil, fmt.Errorf("interface %q is not a valid interface name", in.Interface)
 	}
@@ -236,11 +250,14 @@ func (r *Role) Decode(raw []byte) (any, error) {
 		s.IPVS = v
 		return s, nil
 	}
+	if s.VIP6 != "" {
+		return nil, errors.New("ipvs mode does not support vip6: direct routing needs ARP suppression, which IPv6 has no equivalent for")
+	}
 	ip := net.ParseIP(in.IPVS.VIP)
 	if ip == nil {
 		return nil, fmt.Errorf("ipvs.vip %q must be an IP address without prefix", in.IPVS.VIP)
 	}
-	if !ip.Equal(vipIP) {
+	if vipIP == nil || !ip.Equal(vipIP) {
 		return nil, errors.New("ipvs.vip must be the address of the VRRP vip")
 	}
 	v.VIP = ip.String()
@@ -309,6 +326,32 @@ func (r *Role) Decode(raw []byte) (any, error) {
 	return s, nil
 }
 
+// checkVIP validates a VIP with prefix against the address family it is for.
+func checkVIP(vip string, family int) error {
+	example := "10.0.0.53/24"
+	field := "vip"
+	if family == 6 {
+		example, field = "2001:db8::53/64", "vip6"
+	}
+	ip, _, err := net.ParseCIDR(vip)
+	if err != nil {
+		return fmt.Errorf("%s %q must be an address with prefix, e.g. %s", field, vip, example)
+	}
+	if (ip.To4() != nil) != (family == 4) {
+		return fmt.Errorf("%s %q must be an IPv%d address, e.g. %s", field, vip, family, example)
+	}
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
+		return fmt.Errorf("%s must be a unicast address", field)
+	}
+	if family == 6 && !ip.IsGlobalUnicast() {
+		return errors.New("vip6 must be a global or unique-local address, not link-local")
+	}
+	return nil
+}
+
+func instance4(s *Spec) string { return fmt.Sprintf("adguard_admin_%d", s.RouterID) }
+func instance6(s *Spec) string { return fmt.Sprintf("adguard_admin6_%d", s.RouterID) }
+
 // Render produces keepalived.conf.
 func Render(s *Spec, iface string) string {
 	var b strings.Builder
@@ -328,26 +371,52 @@ func Render(s *Spec, iface string) string {
 	if s.CheckDNS != "" {
 		fmt.Fprintf(&b, "vrrp_script chk_dns {\n  script \"%s probe-dns %s\"\n  interval 2\n  timeout 2\n  fall 2\n  rise 2\n  weight -60\n}\n", ProbeBinary, s.CheckDNS)
 	}
-	fmt.Fprintf(&b, "vrrp_instance adguard_admin_%d {\n", s.RouterID)
-	b.WriteString("  state BACKUP\n")
-	fmt.Fprintf(&b, "  interface %s\n", iface)
-	fmt.Fprintf(&b, "  virtual_router_id %d\n", s.RouterID)
-	fmt.Fprintf(&b, "  priority %d\n", s.Priority)
-	b.WriteString("  advert_int 1\n")
-	fmt.Fprintf(&b, "  authentication {\n    auth_type PASS\n    auth_pass %s\n  }\n", s.AuthPass)
-	fmt.Fprintf(&b, "  unicast_src_ip %s\n", s.SrcIP)
-	if len(s.Peers) > 0 {
-		b.WriteString("  unicast_peer {\n")
-		for _, p := range s.Peers {
-			fmt.Fprintf(&b, "    %s\n", p)
+	if s.VIP != "" {
+		fmt.Fprintf(&b, "vrrp_instance %s {\n", instance4(s))
+		b.WriteString("  state BACKUP\n")
+		fmt.Fprintf(&b, "  interface %s\n", iface)
+		fmt.Fprintf(&b, "  virtual_router_id %d\n", s.RouterID)
+		fmt.Fprintf(&b, "  priority %d\n", s.Priority)
+		b.WriteString("  advert_int 1\n")
+		fmt.Fprintf(&b, "  authentication {\n    auth_type PASS\n    auth_pass %s\n  }\n", s.AuthPass)
+		fmt.Fprintf(&b, "  unicast_src_ip %s\n", s.SrcIP)
+		if len(s.Peers) > 0 {
+			b.WriteString("  unicast_peer {\n")
+			for _, p := range s.Peers {
+				fmt.Fprintf(&b, "    %s\n", p)
+			}
+			b.WriteString("  }\n")
 		}
-		b.WriteString("  }\n")
+		fmt.Fprintf(&b, "  virtual_ipaddress {\n    %s\n  }\n", s.VIP)
+		if s.CheckDNS != "" {
+			b.WriteString("  track_script {\n    chk_dns\n  }\n")
+		}
+		b.WriteString("}\n")
 	}
-	fmt.Fprintf(&b, "  virtual_ipaddress {\n    %s\n  }\n", s.VIP)
-	if s.CheckDNS != "" {
-		b.WriteString("  track_script {\n    chk_dns\n  }\n")
+	if s.VIP6 != "" {
+		// IPv6 VRRP is VRRPv3 over the interface's link-local address and the
+		// ff02::12 multicast group, so there is no unicast_src_ip / unicast_peer
+		// (the IPv4 peers are IPv4 addresses and keepalived rejects the mix) and
+		// no authentication: VRRPv3 dropped it, and keepalived ignores auth_type
+		// for IPv6. The segment must pass IPv6 multicast between the balancers.
+		fmt.Fprintf(&b, "vrrp_instance %s {\n", instance6(s))
+		b.WriteString("  state BACKUP\n")
+		fmt.Fprintf(&b, "  interface %s\n", iface)
+		fmt.Fprintf(&b, "  virtual_router_id %d\n", s.RouterID)
+		fmt.Fprintf(&b, "  priority %d\n", s.Priority)
+		b.WriteString("  advert_int 1\n")
+		fmt.Fprintf(&b, "  virtual_ipaddress {\n    %s\n  }\n", s.VIP6)
+		if s.CheckDNS != "" {
+			b.WriteString("  track_script {\n    chk_dns\n  }\n")
+		}
+		b.WriteString("}\n")
 	}
-	b.WriteString("}\n")
+	if s.VIP != "" && s.VIP6 != "" {
+		// One address without the other would answer from a balancer that does
+		// not hold its sibling; the group moves both together.
+		fmt.Fprintf(&b, "vrrp_sync_group adguard_admin_sync_%d {\n  group {\n    %s\n    %s\n  }\n}\n",
+			s.RouterID, instance4(s), instance6(s))
+	}
 	if s.IPVSOn() {
 		renderIPVS(&b, s.IPVS)
 	}
@@ -474,6 +543,11 @@ func (r *Role) Converge(ctx context.Context, spec any, hash string, report roles
 			return roles.Outcome{}, err
 		}
 	}
+	if s.VIP6 != "" {
+		if err := r.checkIPv6(iface); err != nil {
+			return roles.Outcome{}, err
+		}
+	}
 	rendered := Render(s, iface)
 	r.mu.Lock()
 	r.lastRendered = rendered
@@ -502,6 +576,18 @@ func (r *Role) Converge(ctx context.Context, spec any, hash string, report roles
 	return roles.Outcome{Version: r.version(ctx), Enabled: true}, nil
 }
 
+// checkIPv6 refuses an IPv6 VIP on an interface with IPv6 switched off:
+// keepalived would start, fail to add the address and keep logging about it.
+func (r *Role) checkIPv6(iface string) error {
+	for _, name := range []string{iface, "all"} {
+		raw, err := os.ReadFile(filepath.Join(r.ProcRoot, "sys", "net", "ipv6", "conf", name, "disable_ipv6"))
+		if err == nil && strings.TrimSpace(string(raw)) == "1" {
+			return fmt.Errorf("vip6 needs IPv6 on %s, but net.ipv6.conf.%s.disable_ipv6 is 1", iface, name)
+		}
+	}
+	return nil
+}
+
 func (r *Role) version(ctx context.Context) string {
 	out, errOut, _ := r.Host.R.Run(ctx, "keepalived", "--version")
 	text := string(out) + string(errOut)
@@ -522,7 +608,15 @@ func (r *Role) Status(ctx context.Context, spec any, c roles.Common) (any, error
 	if !ok || s == nil || !s.Enabled {
 		return out, nil
 	}
-	out["vip_owner"] = r.VIPOwner(s.VIP)
+	owner := s.VIP != "" && r.VIPOwner(s.VIP)
+	if s.VIP6 != "" {
+		owner6 := r.VIPOwner(s.VIP6)
+		out["vip6_owner"] = owner6
+		if s.VIP == "" {
+			owner = owner6
+		}
+	}
+	out["vip_owner"] = owner
 	iface := s.Interface
 	if iface == "" {
 		iface, _ = r.interfaceFor(s.SrcIP)

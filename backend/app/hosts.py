@@ -128,10 +128,17 @@ def zone_mode(session: Session, zone_id: int | None) -> LbMode | None:
 
 
 def zone_vip_address(zone: Zone | None) -> str | None:
-    """The VIP without its prefix, e.g. 10.0.0.53 from 10.0.0.53/24."""
+    """The IPv4 VIP without its prefix, e.g. 10.0.0.53 from 10.0.0.53/24."""
     if zone is None or not zone.vip:
         return None
     return zone.vip.split("/", 1)[0]
+
+
+def zone_vip6_address(zone: Zone | None) -> str | None:
+    """The IPv6 VIP without its prefix, e.g. 2001:db8::53 from 2001:db8::53/64."""
+    if zone is None or not zone.vip6:
+        return None
+    return zone.vip6.split("/", 1)[0]
 
 
 def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs: bool = False) -> dict:
@@ -239,12 +246,39 @@ def desired_backends(session: Session, lb: LoadBalancer) -> list[BackendTarget]:
     return out
 
 
-def dnsdist_spec(lb: LoadBalancer, backends: list[BackendTarget]) -> dict:
+def _listens_on_ipv6(listen: list[str], vip6: str | None) -> bool:
+    """Whether a dnsdist listen list already answers on the IPv6 VIP."""
+    for entry in listen:
+        entry = entry.strip()
+        if not entry.startswith("["):
+            continue  # IPv4 listeners never answer on an IPv6 address
+        host = entry[1:entry.find("]")] if "]" in entry else entry
+        if host in ("::", "0:0:0:0:0:0:0:0") or host == vip6:
+            return True
+    return False
+
+
+def dnsdist_listen(lb: LoadBalancer, zone: Zone | None) -> list[str]:
+    """The balancer's listen addresses, plus [::]:53 when the zone has an IPv6 VIP.
+
+    dnsdist only answers a family it is bound to. 0.0.0.0:53 (the default) is
+    IPv4 only, so a zone with an IPv6 VIP would float an address nothing
+    listens on. dnsdist sets IPV6_V6ONLY on its sockets, so [::]:53 coexists
+    with 0.0.0.0:53.
+    """
+    listen = list(lb.listen_addresses or ["0.0.0.0:53"])
+    vip6 = zone_vip6_address(zone)
+    if vip6 and not _listens_on_ipv6(listen, vip6):
+        listen.append("[::]:53")
+    return listen
+
+
+def dnsdist_spec(lb: LoadBalancer, backends: list[BackendTarget], zone: Zone | None = None) -> dict:
     return {
         "enabled": bool(lb.enabled),
         "install_method": (lb.install_method or InstallMethod.docker).value,
         "image": lb.image or settings.dnsdist_image,
-        "listen": list(lb.listen_addresses or ["0.0.0.0:53"]),
+        "listen": dnsdist_listen(lb, zone),
         "policy": (lb.policy or LbPolicy.leastOutstanding).value,
         "ecs": bool(lb.ecs),
         "cache": {"enabled": bool(lb.cache_enabled), "max_entries": int(lb.cache_max_entries or 100000)},
@@ -282,12 +316,12 @@ def keepalived_spec(
     lb: LoadBalancer, zone: Zone, agent: Agent, peers: list[str],
     backends: list[BackendTarget] | None = None,
 ) -> dict | None:
-    if not zone.vip:
+    if not (zone.vip or zone.vip6):
         return None
     ipvs = lb.mode == LbMode.ipvs
     spec = {
         "enabled": bool(lb.enabled),
-        "vip": zone.vip,
+        "vip": zone.vip or "",
         "interface": lb.vip_interface or "",
         "router_id": int(zone.vrrp_router_id or 53),
         "priority": int(lb.vrrp_priority or 100),
@@ -298,6 +332,11 @@ def keepalived_spec(
         # health-checked as such; tracking it from VRRP would be double counting.
         "check_dns": "" if ipvs else "127.0.0.1:53",
     }
+    # The IPv6 VIP runs as its own VRRP instance beside the IPv4 one. Left out
+    # of the spec when unset so existing zones keep their spec hash. IPVS direct
+    # routing stays IPv4-only (the API refuses the combination).
+    if zone.vip6 and not ipvs:
+        spec["vip6"] = zone.vip6
     if ipvs:
         spec["ipvs"] = {
             "enabled": bool(lb.enabled),
@@ -639,9 +678,9 @@ def _lb_plan(session: Session, lb_id: int) -> LbPlan | None:
         return None
     backends = desired_backends(session, lb)
     ka = None
-    if lb.zone_id is not None:
-        zone = session.get(Zone, lb.zone_id)
-        if zone is not None and zone.vip:
+    zone = session.get(Zone, lb.zone_id) if lb.zone_id is not None else None
+    if zone is not None:
+        if zone.vip or zone.vip6:
             ensure_zone_vrrp(session, zone)
             peers = []
             for other in session.exec(
@@ -658,7 +697,7 @@ def _lb_plan(session: Session, lb_id: int) -> LbPlan | None:
     return LbPlan(
         lb_id=lb.id, name=lb.name, agent_url=agent.url, agent_name=agent.name,
         enabled=lb.enabled, mode=lb.mode,
-        dnsdist=None if ipvs else dnsdist_spec(lb, backends),
+        dnsdist=None if ipvs else dnsdist_spec(lb, backends, zone),
         keepalived=ka, backends=backends,
     )
 

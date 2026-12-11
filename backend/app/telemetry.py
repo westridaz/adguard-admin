@@ -564,11 +564,12 @@ def attention(session: Session, *, last_sync: datetime | None) -> list[dict]:
                 f"{len(down)} backend{'s' if len(down) != 1 else ''} down: " + ", ".join(str(n) for n in down), "/load-balancers")
     for zone_id, group in by_zone.items():
         zone = zones.get(zone_id)
-        if not zone or not zone.vip:
+        if not zone or not (zone.vip or zone.vip6):
             continue
         states = [lb.keepalived_state for lb in group if isinstance(lb.keepalived_state, dict)]
         if states and not any(ks.get("vip_owner") for ks in states):
-            add("critical", "zone", zone.id, zone.name, f"no balancer holds the VIP {zone.vip}", "/load-balancers")
+            vips = " and ".join(v for v in (zone.vip, zone.vip6) if v)
+            add("critical", "zone", zone.id, zone.name, f"no balancer holds the VIP {vips}", "/load-balancers")
     if last_sync is not None and at - naive(last_sync) > timedelta(seconds=settings.sync_interval_seconds * 3):
         add("warning", "fleet", None, "reconcile loop", "the last reconcile pass is older than three intervals", "/")
     order = {"critical": 0, "warning": 1, "info": 2}

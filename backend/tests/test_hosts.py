@@ -7,7 +7,7 @@ from sqlmodel import select
 from app import hosts
 from app.certs import AGENT_MTLS_MARKER
 from app.config import settings
-from app.models import Agent, InstallMethod, LoadBalancer, LoadBalancerBackend, Server, SyncStatus, Zone
+from app.models import Agent, InstallMethod, LbMode, LoadBalancer, LoadBalancerBackend, Server, SyncStatus, Zone
 from app.security import decrypt_secret, encrypt_secret
 
 
@@ -213,6 +213,53 @@ def test_keepalived_spec_uses_zone_vip_and_peers(session, zone):
     assert spec["src_ip"] == "10.0.0.11" and spec["auth_pass"] == pw
     zone.vip = None
     assert hosts.keepalived_spec(lb, zone, agent, []) is None
+
+
+def test_keepalived_spec_carries_the_ipv6_vip(session, zone):
+    zone.vip, zone.vip6 = "10.0.0.53/24", "2001:db8::53/64"
+    session.add(zone)
+    session.commit()
+    hosts.ensure_zone_vrrp(session, zone)
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    lb = make_lb(session, "lb-a", zone, agent)
+    spec = hosts.keepalived_spec(lb, zone, agent, peers=["10.0.0.12"])
+    assert spec["vip"] == "10.0.0.53/24" and spec["vip6"] == "2001:db8::53/64"
+    assert spec["peers"] == ["10.0.0.12"]  # IPv6 VRRP is multicast; no v6 peers
+    # No IPv6 VIP: the key is absent, so existing zones keep their spec hash.
+    zone.vip6 = None
+    assert "vip6" not in hosts.keepalived_spec(lb, zone, agent, [])
+    # An IPv6-only zone still gets a spec, with an empty IPv4 VIP.
+    zone.vip, zone.vip6 = None, "2001:db8::53/64"
+    only6 = hosts.keepalived_spec(lb, zone, agent, [])
+    assert only6["vip"] == "" and only6["vip6"] == "2001:db8::53/64"
+    zone.vip6 = None
+    assert hosts.keepalived_spec(lb, zone, agent, []) is None
+
+
+def test_keepalived_spec_leaves_vip6_out_of_ipvs_mode(session, zone):
+    zone.vip, zone.vip6 = "10.0.0.53/24", "2001:db8::53/64"
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    lb = make_lb(session, "lb-a", zone, agent, mode=LbMode.ipvs)
+    spec = hosts.keepalived_spec(lb, zone, agent, [])
+    assert "vip6" not in spec and spec["ipvs"]["vip"] == "10.0.0.53"
+
+
+def test_dnsdist_listens_on_ipv6_when_the_zone_has_an_ipv6_vip(session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    lb = make_lb(session, "lb-a", zone, agent)
+    assert hosts.dnsdist_spec(lb, [], zone)["listen"] == ["0.0.0.0:53"]
+    zone.vip6 = "2001:db8::53/64"
+    assert hosts.dnsdist_spec(lb, [], zone)["listen"] == ["0.0.0.0:53", "[::]:53"]
+    # Already covered: a wildcard, or the VIP itself, adds nothing.
+    lb.listen_addresses = ["0.0.0.0:53", "[::]:5353"]
+    assert hosts.dnsdist_spec(lb, [], zone)["listen"] == ["0.0.0.0:53", "[::]:5353"]
+    lb.listen_addresses = ["10.0.0.53:53", "[2001:db8::53]:53"]
+    assert hosts.dnsdist_spec(lb, [], zone)["listen"] == ["10.0.0.53:53", "[2001:db8::53]:53"]
+    # An IPv4 entry never counts as IPv6 cover, even with a colon in it.
+    lb.listen_addresses = ["10.0.0.53:53"]
+    assert hosts.dnsdist_spec(lb, [], zone)["listen"] == ["10.0.0.53:53", "[::]:53"]
+    # The stored listen list is not rewritten.
+    assert lb.listen_addresses == ["10.0.0.53:53"]
 
 
 # --------------------------------------------------------------------------- #

@@ -76,6 +76,7 @@ def to_read(session, lb: LoadBalancer) -> LoadBalancerRead:
     zone = session.get(Zone, lb.zone_id) if lb.zone_id is not None else None
     data = {c: getattr(lb, c) for c in LoadBalancer.model_fields}
     data["vip"] = zone.vip if zone else None
+    data["vip6"] = zone.vip6 if zone else None
     data["backends"] = backends
     return LoadBalancerRead(**data)
 
@@ -100,6 +101,11 @@ def validate_zone_mode(session, zone: Zone, mode: LbMode, *, exclude_lb_id: int 
     """One mode per zone, and ipvs needs the zone VIP (it is the virtual service)."""
     if mode == LbMode.ipvs and not zone.vip:
         raise HTTPException(status_code=400, detail="IPVS direct routing needs a VIP on the zone")
+    if mode == LbMode.ipvs and zone.vip6:
+        raise HTTPException(
+            status_code=400,
+            detail="IPVS direct routing does not support an IPv6 VIP; clear the zone's IPv6 VIP or use dnsdist mode",
+        )
     stmt = select(LoadBalancer).where(LoadBalancer.zone_id == zone.id, LoadBalancer.mode != mode)
     if exclude_lb_id is not None:
         stmt = stmt.where(LoadBalancer.id != exclude_lb_id)

@@ -450,8 +450,10 @@ onMounted(load)
             </td>
             <td><ZoneBadge :id="lb.zone_id" :label="zoneName(lb.zone_id)" /></td>
             <td>
-              <template v-if="zoneOf(lb)?.vip">
+              <template v-if="zoneOf(lb)?.vip || zoneOf(lb)?.vip6">
                 <span class="mono">{{ zoneOf(lb).vip }}</span>
+                <span v-if="zoneOf(lb).vip && zoneOf(lb).vip6" class="muted"> + </span>
+                <span v-if="zoneOf(lb).vip6" class="mono">{{ zoneOf(lb).vip6 }}</span>
                 <span v-if="vipOwner(lb)" class="badge synced" style="margin-left:6px" title="This host currently holds the virtual IP">owner</span>
                 <span v-else-if="lb.keepalived_state" class="badge offline" style="margin-left:6px">standby</span>
               </template>
@@ -683,8 +685,8 @@ onMounted(load)
           <div class="card-header"><h2>Virtual IP</h2>
             <span v-if="detailKeepalived" class="badge" :class="detailKeepalived.state === 'ready' ? 'synced' : detailKeepalived.state === 'error' ? 'error' : 'drift'">{{ detailKeepalived.state }}</span>
           </div>
-          <div v-if="zoneOf(selected)?.vip" class="kv-grid">
-            <div><div class="k">Address</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected).vip }}</div></div>
+          <div v-if="zoneOf(selected)?.vip || zoneOf(selected)?.vip6" class="kv-grid">
+            <div><div class="k">Address</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected).vip }}<template v-if="zoneOf(selected).vip && zoneOf(selected).vip6"><br /></template>{{ zoneOf(selected).vip6 }}</div></div>
             <div><div class="k">This host</div><div class="v">
               <span v-if="detailKeepalived?.vip_owner" class="badge synced">owner</span>
               <span v-else-if="detailKeepalived" class="badge offline">standby</span>
@@ -797,7 +799,7 @@ onMounted(load)
       <div class="form-row">
         <label>Listen addresses</label>
         <textarea v-model="form.listen_text" rows="2" placeholder="0.0.0.0:53"></textarea>
-        <div class="hint">One per line. The VIP is covered by 0.0.0.0.</div>
+        <div class="hint">One per line. An IPv4 VIP is covered by 0.0.0.0; when the zone has an IPv6 VIP, <span class="mono">[::]:53</span> is added automatically unless you list an IPv6 listener yourself.</div>
       </div>
       <div class="form-row">
         <label>Policy</label>
@@ -859,12 +861,12 @@ onMounted(load)
     <div class="form-grid">
       <div class="form-row">
         <label>VRRP priority</label>
-        <input v-model.number="form.vrrp_priority" type="number" min="1" max="254" :disabled="!formZone?.vip" />
-        <div class="hint">{{ formZone?.vip ? 'Highest priority holds the VIP ' + formZone.vip + '.' : 'The zone has no VIP.' }}</div>
+        <input v-model.number="form.vrrp_priority" type="number" min="1" max="254" :disabled="!formZone?.vip && !formZone?.vip6" />
+        <div class="hint">{{ (formZone?.vip || formZone?.vip6) ? 'Highest priority holds the VIP ' + [formZone.vip, formZone.vip6].filter(Boolean).join(' and ') + '.' : 'The zone has no VIP.' }}</div>
       </div>
       <div class="form-row">
         <label>VIP interface</label>
-        <input v-model="form.vip_interface" placeholder="auto" :disabled="!formZone?.vip" />
+        <input v-model="form.vip_interface" placeholder="auto" :disabled="!formZone?.vip && !formZone?.vip6" />
       </div>
     </div>
     <div v-if="!formIpvs" class="form-grid">
