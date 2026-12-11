@@ -257,6 +257,7 @@ async def enroll(token: str, payload: EnrollRequest, session: SessionDep):
             zone_id=t.zone_id,
             agent_id=agent.id,
             image=settings.dnsdist_image,
+            install_method=t.method,
             vrrp_priority=t.vrrp_priority,
             mode=t.lb_mode or LbMode.dnsdist,
         )

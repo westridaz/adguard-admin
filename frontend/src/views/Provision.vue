@@ -191,12 +191,15 @@ onMounted(() => {
           IPVS mode needs a VIP on the zone. Set one under <router-link to="/zones">Zones</router-link> first.
         </div>
       </div>
-      <div class="form-row" v-if="form.role_adguard">
-        <label>AdGuard install method</label>
+      <div class="form-row" v-if="form.role_adguard || (form.role_dnsdist && form.lb_mode !== 'ipvs')">
+        <label>Install method</label>
         <select v-model="form.method">
           <option value="docker">Docker (recommended)</option>
-          <option value="bare_metal">Bare-metal (native install)</option>
+          <option value="bare_metal">Bare-metal (native install / distro package)</option>
         </select>
+        <div class="hint">
+          Applies to {{ [form.role_adguard && 'AdGuard Home', form.role_dnsdist && form.lb_mode !== 'ipvs' && 'dnsdist'].filter(Boolean).join(' and ') }} on this host. IPVS mode needs neither: keepalived only.
+        </div>
       </div>
       <div class="form-grid">
         <div class="form-row">
