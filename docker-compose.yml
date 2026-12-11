@@ -1,5 +1,7 @@
 services:
   app:
+    # Prebuilt image from GitHub Actions; swap for `build: .` to build locally.
+    image: ghcr.io/westridaz/adguard-admin:latest
     build: .
     restart: unless-stopped
     environment:
