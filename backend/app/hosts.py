@@ -604,8 +604,10 @@ async def update_agent_now(agent_id: int) -> AgentOutcome | None:
         outcome.info = await client.info()
         started = await _self_update_if_due(client, plan, outcome, force=True)
         if not started and not outcome.update_error and not outcome.update_requested:
+            # Already current: that is a result, not a failure, so it must not
+            # raise an attention item. Recording the attempt clears an old error.
             outcome.update_requested = True
-            outcome.update_error = "already on the shipped version"
+            outcome.update_error = None
         outcome.status = SyncStatus.online
     except AgentError as exc:
         outcome.status = SyncStatus.error if exc.status_code else SyncStatus.offline

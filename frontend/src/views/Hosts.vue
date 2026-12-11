@@ -152,7 +152,9 @@ async function updateAgent(a) {
   try {
     const { data } = await api.post(`/agents/${a.id}/update`)
     agents.value = agents.value.map((x) => (x.id === a.id ? data : x))
-    msg.value = `${data.name}: agent update started — it restarts and reports its new version on the next refresh.`
+    msg.value = data.update_available
+      ? `${data.name}: agent update started — it restarts and reports its new version on the next refresh.`
+      : `${data.name}: the agent is already on the version this app ships.`
   } catch (e) {
     error.value = `${a.name}: ${e.response?.data?.detail || 'agent update failed'}`
   } finally {
