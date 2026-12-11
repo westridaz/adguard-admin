@@ -262,6 +262,7 @@ button, input, select, textarea { font-family: inherit; }
 .card {
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--radius-lg); box-shadow: var(--shadow);
+  overflow-x: auto; /* wide tables scroll inside the card, not the page */
 }
 .card-header {
   padding: 16px 20px; border-bottom: 1px solid var(--border);
@@ -388,6 +389,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .filters select, .filters input { width: auto; }
 .stats-grid-compact { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+/* On a table cell keep real table-cell layout, or the buttons escape the card */
+td.row-actions { display: table-cell; white-space: nowrap; text-align: right; }
+td.row-actions > * { vertical-align: middle; }
+td.row-actions > * + * { margin-left: 6px; }
 .empty { text-align: center; padding: 50px 20px; color: var(--text-muted); }
 .alert { padding: 12px 16px; border-radius: var(--radius); margin-bottom: 16px; font-size: 14px; }
 .alert-error { background: var(--red-light); color: var(--red); border: 1px solid #f3c9c6; }
