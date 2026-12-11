@@ -21,7 +21,7 @@ from ..models import (
 )
 from ..schemas import (
     DomainListCreate, DomainListRead, DomainListUpdate, ListEventRead, ListSourceCreate, ListSourceRead,
-    ListSourceUpdate, LocalEntryCreate, LocalEntryRead,
+    ListSourceUpdate, LocalEntryCreate, LocalEntryRead, ScraperRead,
 )
 from ..validators import ValidationError, validate_display_name, validate_domain
 from .filters import _validate_scope
@@ -37,10 +37,15 @@ def _bad(exc: ValidationError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def _slug_for(session: Session, name: str) -> str:
+def _slug_for(session: Session, name: str, wanted: str | None = None) -> str:
+    if wanted:
+        slug = wanted.strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?", slug):
+            raise HTTPException(status_code=400, detail="the address name may use letters, digits and hyphens only")
+        if session.exec(select(DomainList).where(DomainList.slug == slug)).first():
+            raise HTTPException(status_code=409, detail=f"a list at /lists/{slug}.txt already exists")
+        return slug
     base = _SLUG_RE.sub("-", name.lower()).strip("-")[:48] or "list"
-    if base.startswith("fraude-"):
-        base = "my-" + base
     slug, n = base, 2
     taken = {d.slug for d in session.exec(select(DomainList)).all()}
     while slug in taken:
@@ -108,7 +113,7 @@ def create_list(payload: DomainListCreate, _: RequireEditor, session: SessionDep
     _validate_scope(session, payload.scope, payload.zone_ids, payload.server_id)
     ids = _check_sources(session, payload.source_ids, payload.kind)
     dl = DomainList(
-        slug=_slug_for(session, name), name=name, description=payload.description.strip()[:300],
+        slug=_slug_for(session, name, payload.slug), name=name, description=payload.description.strip()[:300],
         kind=payload.kind, source_ids=ids, include_local=payload.include_local, enabled=payload.enabled,
         scope=payload.scope, zone_ids=payload.zone_ids if payload.scope == ConfigScope.zone else [],
         server_id=payload.server_id if payload.scope == ConfigScope.server else None,
@@ -159,8 +164,6 @@ def delete_list(list_id: int, _: RequireEditor, session: SessionDep):
     dl = session.get(DomainList, list_id)
     if dl is None:
         raise HTTPException(status_code=404, detail="list not found")
-    if dl.builtin:
-        raise HTTPException(status_code=409, detail="built-in lists cannot be deleted; switch them off instead")
     dl.enabled = False
     lists_engine.sync_subscription(session, dl)
     session.delete(dl)
@@ -180,19 +183,36 @@ def list_sources(_: CurrentUser, session: SessionDep):
     return session.exec(select(ListSource).order_by(ListSource.id)).all()
 
 
+@router.get("/scrapers", response_model=list[ScraperRead])
+def list_scrapers(_: CurrentUser, session: SessionDep):
+    """Sites this app can read, for the "Scraped site" choice when adding a source."""
+    return lists_engine.available_scrapers(session)
+
+
 @router.post("/sources", response_model=ListSourceRead, status_code=status.HTTP_201_CREATED)
 def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionDep):
+    if not 1 <= payload.interval_hours <= 24 * 30:
+        raise HTTPException(status_code=400, detail="interval_hours must be between 1 and 720")
+    if payload.scraper:
+        try:
+            src = lists_engine.add_scraper(session, payload.scraper, name=(payload.name or "").strip() or None,
+                                           enabled=payload.enabled)
+        except ValueError as exc:
+            raise HTTPException(status_code=409 if "already" in str(exc) else 400, detail=str(exc))
+        src.interval_hours = payload.interval_hours
+        session.add(src)
+        session.commit()
+        session.refresh(src)
+        return src
     try:
-        name = validate_display_name(payload.name)
+        name = validate_display_name(payload.name or "")
     except ValidationError as exc:
         raise _bad(exc)
-    url = payload.url.strip()
+    url = (payload.url or "").strip()
     if not url.lower().startswith("https://") or len(url) > 500:
         raise HTTPException(status_code=400, detail="the URL must start with https://")
     if payload.format not in custom.FORMATS:
         raise HTTPException(status_code=400, detail=f"format must be one of {', '.join(custom.FORMATS)}")
-    if not 1 <= payload.interval_hours <= 24 * 30:
-        raise HTTPException(status_code=400, detail="interval_hours must be between 1 and 720")
     if len(session.exec(select(ListSource).where(ListSource.kind == SourceKind.custom)).all()) >= 100:
         raise HTTPException(status_code=400, detail="at most 100 imported sources")
     src = ListSource(
@@ -249,8 +269,6 @@ def delete_source(source_id: int, _: RequireEditor, session: SessionDep):
     src = session.get(ListSource, source_id)
     if src is None:
         raise HTTPException(status_code=404, detail="source not found")
-    if src.kind == SourceKind.builtin:
-        raise HTTPException(status_code=409, detail="built-in sources cannot be deleted; switch them off instead")
     for dl in session.exec(select(DomainList)).all():
         if src.id in (dl.source_ids or []):
             dl.source_ids = [i for i in dl.source_ids if i != src.id]

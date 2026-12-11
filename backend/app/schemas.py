@@ -903,11 +903,20 @@ class ListSourceRead(BaseModel):
 
 
 class ListSourceCreate(BaseModel):
-    name: str
-    url: str
+    # A scraped site (key from GET /api/lists/scrapers), or name + url for an imported list.
+    scraper: Optional[str] = None
+    name: Optional[str] = None
+    url: Optional[str] = None
     format: str = "auto"
     enabled: bool = True
     interval_hours: int = 24
+
+
+class ScraperRead(BaseModel):
+    key: str
+    name: str
+    url: str
+    added: bool
 
 
 class ListSourceUpdate(BaseModel):
@@ -949,6 +958,7 @@ class DomainListRead(BaseModel):
 
 class DomainListCreate(BaseModel):
     name: str
+    slug: Optional[str] = None
     description: str = ""
     kind: FilterKind = FilterKind.blocklist
     source_ids: list[int] = []

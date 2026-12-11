@@ -20,17 +20,6 @@ logger = logging.getLogger("adguard_admin.lists")
 
 RETRY_AFTER = timedelta(minutes=5)
 
-# Built-in lists: slug -> (name, description, kind, source keys or None for "all enabled of that kind")
-BUILTIN_LISTS = {
-    "fraude-verified": ("Core sources NL + BE", "Police NL, AFM and FSMA.", FilterKind.blocklist, ["politie", "afm", "fsma"]),
-    "fraude-nl": ("Netherlands", "Police NL and AFM.", FilterKind.blocklist, ["politie", "afm"]),
-    "fraude-benelux": ("Benelux", "Police NL, AFM and FSMA.", FilterKind.blocklist, ["politie", "afm", "fsma"]),
-    "fraude-nl-all": ("Netherlands + Opgelicht", "Police NL, AFM and Opgelicht.", FilterKind.blocklist, ["politie", "afm", "opgelicht"]),
-    "fraude-all": ("All available sources", "Every enabled blocking source.", FilterKind.blocklist, None),
-    "fraude-allowlist": ("Managed allowlist", "Domains you exempt by hand, plus allow sources.", FilterKind.allowlist, []),
-}
-
-
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -40,30 +29,29 @@ def extra_exclusions() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Defaults
+# Scraped sources
 # --------------------------------------------------------------------------- #
-def ensure_defaults(session: Session) -> None:
-    """Create the built-in sources and lists on first start. Lists start off, so
-    installing this changes nothing on any server until one is switched on."""
-    existing = {s.key: s for s in session.exec(select(ListSource)).all()}
-    for key, (name, url, on) in scrapers.BUILTIN_SOURCES.items():
-        if key not in existing:
-            session.add(ListSource(key=key, name=name, kind=SourceKind.builtin, url=url, enabled=on))
+def available_scrapers(session: Session) -> list[dict]:
+    """The sites this app knows how to read, and whether one was added already."""
+    have = {x.key for x in session.exec(select(ListSource).where(ListSource.kind == SourceKind.builtin)).all()}
+    return [
+        {"key": key, "name": name, "url": url, "added": key in have}
+        for key, (name, url, _on) in scrapers.BUILTIN_SOURCES.items()
+    ]
+
+
+def add_scraper(session: Session, key: str, *, name: str | None = None, enabled: bool = True) -> ListSource:
+    """Add a scraped site as a source. Nothing is added unless someone asks."""
+    if key not in scrapers.BUILTIN_SOURCES:
+        raise ValueError(f"unknown site {key!r}")
+    if session.exec(select(ListSource).where(ListSource.key == key)).first():
+        raise ValueError("this site is already added")
+    label, url, _on = scrapers.BUILTIN_SOURCES[key]
+    src = ListSource(key=key, name=name or label, kind=SourceKind.builtin, url=url, enabled=enabled)
+    session.add(src)
     session.commit()
-    by_key = {s.key: s for s in session.exec(select(ListSource)).all()}
-    have = {d.slug for d in session.exec(select(DomainList)).all()}
-    for slug, (name, desc, kind, keys) in BUILTIN_LISTS.items():
-        if slug in have:
-            continue
-        if keys is None:
-            ids = [s.id for s in by_key.values() if s.kind == SourceKind.builtin and s.enabled]
-        else:
-            ids = [by_key[k].id for k in keys if k in by_key]
-        session.add(DomainList(
-            slug=slug, name=name, description=desc, kind=kind, source_ids=ids, builtin=True,
-            include_local=(slug == "fraude-allowlist"),
-        ))
-    session.commit()
+    session.refresh(src)
+    return src
 
 
 # --------------------------------------------------------------------------- #

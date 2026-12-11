@@ -56,9 +56,9 @@ function open(l) {
   copied.value = false
   formError.value = ''
   form.value = l
-    ? { name: l.name, description: l.description, source_ids: [...l.source_ids], include_local: l.include_local,
+    ? { name: l.name, slug: '', description: l.description, source_ids: [...l.source_ids], include_local: l.include_local,
         where: where(l), zone_ids: [...(l.zone_ids || [])], server_id: l.server_id }
-    : { name: '', description: '', source_ids: [], include_local: isAllow.value, where: 'off', zone_ids: [], server_id: null }
+    : { name: '', slug: '', description: '', source_ids: [], include_local: isAllow.value, where: 'off', zone_ids: [], server_id: null }
   show.value = true
 }
 function toggleSource(id) {
@@ -84,7 +84,7 @@ async function save() {
   saving.value = true
   try {
     if (editing.value) await api.patch(`/lists/${editing.value.id}`, body())
-    else await api.post('/lists', { ...body(), kind: props.kind })
+    else await api.post('/lists', { ...body(), kind: props.kind, slug: form.value.slug.trim() || null })
     show.value = false
     await load()
   } catch (e) { formError.value = e.response?.data?.detail || 'Save failed' } finally { saving.value = false }
@@ -171,7 +171,9 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
               <button class="btn btn-sm" @click="open(l)">{{ auth.isEditor ? 'Edit' : 'View' }}</button>
             </td>
           </tr>
-          <tr v-if="!lists.length && !loading"><td colspan="5" class="empty">No {{ noun }}s yet.</td></tr>
+          <tr v-if="!lists.length && !loading"><td colspan="5" class="empty">
+            No {{ noun }}s yet. {{ sources.length ? `Create one and choose which sources it is built from.` : 'Add a source on the Sources tab first, then create a list from it.' }}
+          </td></tr>
         </tbody>
       </table>
     </div>
@@ -206,6 +208,9 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
     <div v-if="formError" class="alert alert-error">{{ formError }}</div>
     <div class="form-row"><label>Name</label><input v-model="form.name" :disabled="!auth.isEditor" /></div>
     <div class="form-row"><label>Description</label><input v-model="form.description" placeholder="Optional" :disabled="!auth.isEditor" /></div>
+    <div v-if="!editing" class="form-row"><label>Address name (optional)</label>
+      <input v-model="form.slug" placeholder="made from the name" class="mono" />
+      <div class="hint">The list is served at /lists/&lt;this&gt;.txt. Use the old name, for example fraude-all, to keep an address your servers already use.</div></div>
 
     <div class="form-row">
       <label>Where it applies</label>
@@ -253,7 +258,7 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
       <div class="hint">Anyone who can reach this app can read the list. It contains domains only.</div>
     </div>
     <template #footer>
-      <button v-if="editing && !editing.builtin && auth.isEditor" class="btn btn-danger" style="margin-right:auto" @click="remove(editing)">Delete</button>
+      <button v-if="editing && auth.isEditor" class="btn btn-danger" style="margin-right:auto" @click="remove(editing)">Delete</button>
       <button class="btn" @click="show = false">{{ auth.isEditor ? 'Cancel' : 'Close' }}</button>
       <button v-if="auth.isEditor" class="btn btn-primary" :disabled="saving" @click="save">{{ saving ? 'Saving…' : 'Save' }}</button>
     </template>

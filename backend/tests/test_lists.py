@@ -27,9 +27,25 @@ def _lists_dir():
     shutil.rmtree(root, ignore_errors=True)
 
 
+SAMPLE_LISTS = {
+    "fraude-nl": ("Netherlands", FilterKind.blocklist, ["politie", "afm"]),
+    "fraude-benelux": ("Benelux", FilterKind.blocklist, ["politie", "afm", "fsma"]),
+    "fraude-all": ("All sources", FilterKind.blocklist, ["politie", "afm", "fsma", "opgelicht"]),
+    "fraude-allowlist": ("Managed allowlist", FilterKind.allowlist, []),
+}
+
+
 @pytest.fixture
 def seeded(session):
-    lists_engine.ensure_defaults(session)
+    """The scraped sites added, and a few lists built from them. A fresh install
+    has none of this; the app only creates what a person asks for."""
+    for key, (_name, _url, on) in scrapers.BUILTIN_SOURCES.items():
+        lists_engine.add_scraper(session, key, enabled=on)
+    by_key = {s.key: s.id for s in session.exec(select(ListSource)).all()}
+    for slug, (name, kind, keys) in SAMPLE_LISTS.items():
+        session.add(DomainList(slug=slug, name=name, kind=kind, source_ids=[by_key[k] for k in keys],
+                               include_local=(kind == FilterKind.allowlist)))
+    session.commit()
     return session
 
 
@@ -142,13 +158,29 @@ def test_store_rejects_path_tricks():
 # --------------------------------------------------------------------------- #
 # Engine
 # --------------------------------------------------------------------------- #
-def test_defaults_are_created_once_and_start_off(seeded, session):
-    lists_engine.ensure_defaults(session)
-    assert len(session.exec(select(ListSource)).all()) == 7
-    lists = session.exec(select(DomainList)).all()
-    assert {d.slug for d in lists} >= {"fraude-all", "fraude-nl", "fraude-allowlist"}
-    assert not any(d.enabled for d in lists)
-    assert session.exec(select(FilterList)).all() == []         # nothing subscribed yet
+def test_a_fresh_install_has_no_sources_and_no_lists(client, session, editor_headers):
+    assert client.get("/api/lists", headers=editor_headers).json() == []
+    assert client.get("/api/lists/sources", headers=editor_headers).json() == []
+    assert session.exec(select(FilterList)).all() == []
+
+
+def test_scraped_sites_are_added_on_request(client, session, editor_headers):
+    sites = client.get("/api/lists/scrapers", headers=editor_headers).json()
+    assert {x["key"] for x in sites} >= {"politie", "afm", "fsma", "opgelicht"} and not any(x["added"] for x in sites)
+    r = client.post("/api/lists/sources", json={"scraper": "politie"}, headers=editor_headers)
+    assert r.status_code == 201 and r.json()["kind"] == "builtin" and r.json()["name"] == "Police Netherlands"
+    assert client.post("/api/lists/sources", json={"scraper": "politie"}, headers=editor_headers).status_code == 409
+    assert client.post("/api/lists/sources", json={"scraper": "nonsense"}, headers=editor_headers).status_code == 400
+    added = {x["key"]: x["added"] for x in client.get("/api/lists/scrapers", headers=editor_headers).json()}
+    assert added["politie"] and not added["afm"]
+    assert client.delete(f"/api/lists/sources/{r.json()['id']}", headers=editor_headers).status_code == 204
+
+
+def test_a_list_can_ask_for_its_own_address(client, session, editor_headers):
+    r = client.post("/api/lists", json={"name": "Old address", "slug": "fraude-all"}, headers=editor_headers)
+    assert r.status_code == 201 and r.json()["url"] == "http://testserver/lists/fraude-all.txt"
+    assert client.post("/api/lists", json={"name": "Again", "slug": "fraude-all"}, headers=editor_headers).status_code == 409
+    assert client.post("/api/lists", json={"name": "Bad", "slug": "Not Valid!"}, headers=editor_headers).status_code == 400
 
 
 def test_refresh_stores_domains_and_logs_an_event(seeded, session, monkeypatch):
@@ -291,13 +323,17 @@ def test_a_list_cannot_mix_blocking_and_allowing_sources(client, seeded, session
     assert r.status_code == 400 and "cannot mix" in r.json()["detail"]
 
 
-def test_builtin_lists_and_sources_cannot_be_deleted(client, seeded, session, editor_headers):
+def test_nothing_is_locked_in(client, seeded, session, editor_headers):
     dl = session.exec(select(DomainList).where(DomainList.slug == "fraude-all")).one()
     src = session.exec(select(ListSource).where(ListSource.key == "politie")).one()
-    assert client.delete(f"/api/lists/{dl.id}", headers=editor_headers).status_code == 409
-    assert client.delete(f"/api/lists/sources/{src.id}", headers=editor_headers).status_code == 409
+    src_id = src.id
     assert client.patch(f"/api/lists/sources/{src.id}", json={"url": "https://x.example/"}, headers=editor_headers).status_code == 400
     assert client.patch(f"/api/lists/sources/{src.id}", json={"enabled": False}, headers=editor_headers).status_code == 200
+    assert client.delete(f"/api/lists/{dl.id}", headers=editor_headers).status_code == 204
+    assert client.delete(f"/api/lists/sources/{src.id}", headers=editor_headers).status_code == 204
+    session.expire_all()
+    for other in session.exec(select(DomainList)).all():
+        assert src_id not in other.source_ids          # taken out of every list that used it
 
 
 def test_source_validation(client, seeded, editor_headers):

@@ -176,8 +176,6 @@ async def lifespan(app: FastAPI):
     log_ha_compat_configuration()
     log_oidc_configuration()
     init_db()
-    with Session(engine) as _s:
-        lists_engine.ensure_defaults(_s)
     bootstrap_admin()
     prepare_pki()
     sync_manager.start()

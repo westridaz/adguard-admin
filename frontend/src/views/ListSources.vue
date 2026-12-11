@@ -49,19 +49,26 @@ const FORMATS = [
   ['hosts', 'Hosts file (0.0.0.0 example.com)'], ['allow-adguard', 'Allow: AdGuard syntax (@@||example.com^)'], ['allow-domains', 'Allow: plain domains'],
 ]
 const INTERVALS = [[1, 'Every hour'], [6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [72, 'Every 3 days'], [168, 'Weekly']]
+const scrapers = ref([])
 const show = ref(false)
 const editing = ref(null)
+const addType = ref('url')
 const form = ref({})
 const formError = ref('')
 const saving = ref(false)
 const builtin = computed(() => editing.value?.kind === 'builtin')
 
-function open(s) {
+async function open(s) {
   editing.value = s
   formError.value = ''
+  addType.value = 'url'
   form.value = s ? { name: s.name, url: s.url, format: s.format, interval_hours: s.interval_hours }
-    : { name: '', url: '', format: 'auto', interval_hours: 24 }
+    : { name: '', url: '', format: 'auto', interval_hours: 24, scraper: '' }
   show.value = true
+  if (!s) {
+    try { scrapers.value = (await api.get('/lists/scrapers')).data } catch { scrapers.value = [] }
+    form.value.scraper = scrapers.value.find((x) => !x.added)?.key || ''
+  }
 }
 async function save() {
   formError.value = ''; saving.value = true
@@ -70,7 +77,13 @@ async function save() {
       const patch = builtin.value ? { interval_hours: form.value.interval_hours } : { ...form.value }
       await api.patch(`/lists/sources/${editing.value.id}`, patch)
     } else {
-      await api.post('/lists/sources', { ...form.value, enabled: true })
+      if (addType.value === 'scraper') {
+        if (!form.value.scraper) { formError.value = 'There is no site left to add.'; saving.value = false; return }
+        await api.post('/lists/sources', { scraper: form.value.scraper, interval_hours: form.value.interval_hours, enabled: true })
+      } else {
+        await api.post('/lists/sources', { name: form.value.name, url: form.value.url, format: form.value.format,
+          interval_hours: form.value.interval_hours, enabled: true })
+      }
     }
     show.value = false; await load()
   } catch (e) { formError.value = e.response?.data?.detail || 'Save failed' } finally { saving.value = false }
@@ -99,8 +112,9 @@ async function openHistory(s) {
     <div v-if="msg" class="alert alert-success" @click="msg = ''">{{ msg }}</div>
     <div v-if="error" class="alert alert-error" @click="error = ''">{{ error }}</div>
     <p class="muted" style="margin-top:0">
-      Sources are refreshed on a schedule. If a refresh fails, the last good domains stay in use.
-      The three experimental sources start switched off because their pages do not say clearly what is current.
+      Sources are where domains come from: a list you import from a web address, or a site this app reads for
+      you. They refresh on a schedule, and if a refresh fails the last good domains stay in use.
+      Build lists from them on the Blocklists and Allowlists tabs.
     </p>
 
     <div class="card">
@@ -114,7 +128,7 @@ async function openHistory(s) {
             </td>
             <td data-label="Type">
               <span class="badge" :class="s.role === 'allowlist' ? 'synced' : 'drift'">{{ s.role === 'allowlist' ? 'allow' : 'block' }}</span>
-              <span class="muted" style="margin-left:6px">{{ s.kind === 'builtin' ? 'built in' : 'imported' }}</span>
+              <span class="muted" style="margin-left:6px">{{ s.kind === 'builtin' ? 'scraped site' : 'imported list' }}</span>
             </td>
             <td data-label="Domains">{{ num(s.domain_count) }}</td>
             <td data-label="Last refresh"><span :title="fmt(s.last_ok_at)">{{ ago(s.last_ok_at) }}</span></td>
@@ -133,7 +147,7 @@ async function openHistory(s) {
                       @click="toggle(s)">{{ s.enabled ? 'on' : 'off' }}</button>
             </td>
           </tr>
-          <tr v-if="!sources.length && !loading"><td colspan="6" class="empty">No sources.</td></tr>
+          <tr v-if="!sources.length && !loading"><td colspan="6" class="empty">No sources yet. Add a list from a web address, or a site this app can read.</td></tr>
         </tbody>
       </table>
     </div>
@@ -141,7 +155,21 @@ async function openHistory(s) {
 
   <Modal v-if="show" :title="editing ? editing.name : 'Add source'" @close="show = false">
     <div v-if="formError" class="alert alert-error">{{ formError }}</div>
-    <template v-if="!builtin">
+    <div v-if="!editing" class="form-row">
+      <label>Type</label>
+      <div class="segmented" role="radiogroup" aria-label="Type">
+        <button type="button" role="radio" :aria-checked="addType === 'url'" :class="{ on: addType === 'url' }" @click="addType = 'url'">List from a web address</button>
+        <button type="button" role="radio" :aria-checked="addType === 'scraper'" :class="{ on: addType === 'scraper' }" @click="addType = 'scraper'">Scraped site</button>
+      </div>
+    </div>
+    <div v-if="!editing && addType === 'scraper'" class="form-row">
+      <label>Site</label>
+      <select v-model="form.scraper">
+        <option v-for="x in scrapers" :key="x.key" :value="x.key" :disabled="x.added">{{ x.name }}{{ x.added ? ' (added)' : '' }}</option>
+      </select>
+      <div class="hint">This app reads the warnings published on the site and keeps the domains it finds. If the site changes its layout, the refresh fails and the last good domains stay in use.</div>
+    </div>
+    <template v-if="!builtin && (editing || addType === 'url')">
       <div class="form-row"><label>Name</label><input v-model="form.name" placeholder="Hagezi Pro" /></div>
       <div class="form-row"><label>URL</label><input v-model="form.url" placeholder="https://example.com/list.txt" />
         <div class="hint">Must be https and a public address.</div></div>
@@ -149,11 +177,11 @@ async function openHistory(s) {
         <select v-model="form.format"><option v-for="f in FORMATS" :key="f[0]" :value="f[0]">{{ f[1] }}</option></select>
         <div class="hint">Allow formats make this an allow source; it can then only go into allowlists.</div></div>
     </template>
-    <p v-else class="muted" style="margin-top:0">This source is scraped from <span class="mono">{{ editing.url }}</span>.</p>
+    <p v-else-if="builtin" class="muted" style="margin-top:0">This site is read from <span class="mono">{{ editing.url }}</span>.</p>
     <div class="form-row"><label>Refresh</label>
       <select v-model="form.interval_hours"><option v-for="i in INTERVALS" :key="i[0]" :value="i[0]">{{ i[1] }}</option></select></div>
     <template #footer>
-      <button v-if="editing && !builtin" class="btn btn-danger" style="margin-right:auto" @click="remove(editing)">Delete</button>
+      <button v-if="editing" class="btn btn-danger" style="margin-right:auto" @click="remove(editing)">Delete</button>
       <button class="btn" @click="show = false">Cancel</button>
       <button class="btn btn-primary" :disabled="saving" @click="save">{{ saving ? 'Saving…' : 'Save' }}</button>
     </template>
