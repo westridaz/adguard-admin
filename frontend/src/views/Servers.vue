@@ -616,7 +616,7 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
     </template>
   </Modal>
 
-  <Modal v-if="importTarget" :title="`Import records from ${importTarget.name}`" @close="importTarget = null">
+  <Modal v-if="importTarget" size="lg" :title="`Import records from ${importTarget.name}`" @close="importTarget = null">
     <p class="muted" style="margin-top:0">Reads the server's current DNS rewrites into the admin app as records. Existing records (same domain, answer &amp; scope) are skipped.</p>
     <div class="form-row">
       <label>Import as</label>
@@ -634,7 +634,7 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
     </template>
   </Modal>
 
-  <Modal v-if="unmanagedTarget" :title="`Unmanaged rewrites on ${unmanagedTarget.name}`" @close="unmanagedTarget = null">
+  <Modal v-if="unmanagedTarget" size="lg" :title="`Unmanaged rewrites on ${unmanagedTarget.name}`" @close="unmanagedTarget = null">
     <p class="muted" style="margin-top:0">
       These rewrites are on the server but are not defined in AdGuard Admin, and AdGuard Admin did not create
       them: they were made by hand on the server, or were left over from before AdGuard Admin tracked what it added.

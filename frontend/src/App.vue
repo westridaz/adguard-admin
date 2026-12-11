@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import { theme, toggleTheme } from './theme'
 import { syncActivity, dismissSummary } from './syncActivity'
+import Icon from './components/Icon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,22 +15,48 @@ const navOpen = ref(false)
 // Close the mobile drawer on navigation.
 watch(() => route.fullPath, () => { navOpen.value = false })
 
-const nav = [
-  { to: '/', label: 'Dashboard', icon: '▤' },
-  { to: '/traffic', label: 'Traffic', icon: '∿' },
-  { to: '/zones', label: 'Zones', icon: '◈' },
-  { to: '/hosts', label: 'Hosts', icon: '▣' },
-  { to: '/servers', label: 'Servers', icon: '⛁' },
-  { to: '/load-balancers', label: 'Load Balancers', icon: '⇄' },
-  { to: '/records', label: 'DNS Records', icon: '⚲' },
-  { to: '/dns-settings', label: 'DNS Settings', icon: '⚙' },
-  { to: '/filtering', label: 'Filtering', icon: '⛒' },
-  { to: '/query-log', label: 'Query Log', icon: '☰' },
-  { to: '/updates', label: 'Updates', icon: '⇧' },
-]
-const editorNav = [
-  { to: '/provision', label: 'Provisioning', icon: '✦' },
-]
+// One pinned link, then groups that fold away. Groups keep their open or
+// closed state between visits, and the group holding the current page always
+// opens when you arrive on it.
+const home = { to: '/', label: 'Dashboard', icon: 'dashboard' }
+const groups = computed(() => [
+  { id: 'insight', label: 'Insight', items: [
+    { to: '/traffic', label: 'Traffic', icon: 'traffic' },
+    { to: '/query-log', label: 'Query Log', icon: 'log' },
+  ] },
+  { id: 'fleet', label: 'Fleet', items: [
+    { to: '/zones', label: 'Zones', icon: 'zones' },
+    { to: '/hosts', label: 'Hosts', icon: 'hosts' },
+    { to: '/servers', label: 'Servers', icon: 'servers' },
+    { to: '/load-balancers', label: 'Load Balancers', icon: 'balancers' },
+  ] },
+  { id: 'dns', label: 'DNS', items: [
+    { to: '/records', label: 'DNS Records', icon: 'records' },
+    { to: '/dns-settings', label: 'DNS Settings', icon: 'settings' },
+    { to: '/filtering', label: 'Filtering', icon: 'filtering' },
+  ] },
+  { id: 'operations', label: 'Operations', items: [
+    { to: '/updates', label: 'Updates', icon: 'updates' },
+    ...(auth.isEditor ? [{ to: '/provision', label: 'Provisioning', icon: 'provision' }] : []),
+  ] },
+  ...(auth.isAdmin ? [{ id: 'admin', label: 'Administration', items: [
+    { to: '/users', label: 'Users', icon: 'users' },
+  ] }] : []),
+])
+
+const NAV_KEY = 'nav-groups'
+const DEFAULT_OPEN = { insight: true, fleet: true, dns: true, operations: false, admin: false }
+const openState = reactive({ ...DEFAULT_OPEN })
+try { Object.assign(openState, JSON.parse(localStorage.getItem(NAV_KEY) || '{}')) } catch { /* private mode: defaults */ }
+function saveOpen() { try { localStorage.setItem(NAV_KEY, JSON.stringify(openState)) } catch { /* ignore */ } }
+const isActive = (item) => (item.to === '/' ? route.path === '/' : route.path === item.to || route.path.startsWith(item.to + '/'))
+const hasActive = (g) => g.items.some(isActive)
+const isOpen = (g) => !!openState[g.id]
+function toggle(g) { openState[g.id] = !openState[g.id]; saveOpen() }
+watch(() => route.path, () => {
+  const g = groups.value.find(hasActive)
+  if (g && !openState[g.id]) { openState[g.id] = true; saveOpen() }
+}, { immediate: true })
 
 // The "pushing changes" toast. Success fades on its own; a failure stays until
 // dismissed, because it means a server did not get the change.
@@ -68,7 +95,7 @@ function logout() {
   <div v-if="showShell" class="layout">
     <!-- Mobile top bar with hamburger -->
     <header class="mobile-topbar">
-      <button class="hamburger" aria-label="Menu" @click="navOpen = !navOpen">☰</button>
+      <button class="hamburger" aria-label="Menu" :aria-expanded="navOpen" @click="navOpen = !navOpen"><Icon name="menu" :size="22" /></button>
       <img src="/icon.svg" class="brand-icon" alt="" />
       <span style="font-weight:700">AdGuard Admin</span>
     </header>
@@ -79,20 +106,24 @@ function logout() {
         <img src="/icon.svg" class="brand-icon" alt="" />
         <span>AdGuard Admin</span>
       </div>
-      <nav class="nav">
-        <div class="section-label">Manage</div>
-        <router-link v-for="item in nav" :key="item.to" :to="item.to">
-          <span class="icon">{{ item.icon }}</span>{{ item.label }}
+      <nav class="nav" aria-label="Main">
+        <router-link :to="home.to" class="nav-home" :class="{ active: isActive(home) }">
+          <Icon :name="home.icon" />{{ home.label }}
         </router-link>
-        <template v-if="auth.isEditor">
-          <router-link v-for="item in editorNav" :key="item.to" :to="item.to">
-            <span class="icon">{{ item.icon }}</span>{{ item.label }}
-          </router-link>
-        </template>
-        <template v-if="auth.isAdmin">
-          <div class="section-label">Administration</div>
-          <router-link to="/users"><span class="icon">⚇</span>Users</router-link>
-        </template>
+        <div v-for="g in groups" :key="g.id" class="nav-group" :class="{ open: isOpen(g) }">
+          <button class="nav-group-head" type="button" :aria-expanded="isOpen(g)" :aria-controls="'nav-' + g.id" @click="toggle(g)">
+            <span>{{ g.label }}</span>
+            <span v-if="!isOpen(g) && hasActive(g)" class="nav-dot" title="Current page is in this group"></span>
+            <Icon name="chevron" :size="14" class="chev" />
+          </button>
+          <div :id="'nav-' + g.id" class="nav-group-body" :inert="isOpen(g) ? null : ''">
+            <div class="nav-group-inner">
+              <router-link v-for="item in g.items" :key="item.to" :to="item.to" :class="{ active: isActive(item) }">
+                <Icon :name="item.icon" />{{ item.label }}
+              </router-link>
+            </div>
+          </div>
+        </div>
       </nav>
       <div class="sidebar-footer">
         <div class="flex gap-between">
@@ -102,7 +133,7 @@ function logout() {
           </div>
           <div class="flex" style="gap:6px">
             <button class="btn btn-sm btn-icon" :title="theme === 'dark' ? 'Light mode' : 'Dark mode'" @click="toggleTheme">
-              {{ theme === 'dark' ? '☀' : '☾' }}
+              <Icon :name="theme === 'dark' ? 'sun' : 'moon'" :size="16" />
             </button>
             <button class="btn btn-sm" @click="logout">Sign out</button>
           </div>
@@ -114,7 +145,7 @@ function logout() {
     </div>
     <div v-if="syncToast" class="sync-toast" :class="syncToast.kind" role="status" aria-live="polite">
       <span v-if="syncToast.kind === 'busy'" class="spinner dark"></span>
-      <span v-else-if="syncToast.kind === 'ok'">✓</span>
+      <span v-else-if="syncToast.kind === 'ok'" aria-hidden="true">✓</span>
       <span v-else>⚠</span>
       <span class="sync-toast-text" :title="syncToast.text">{{ syncToast.text }}</span>
       <button v-if="syncToast.kind === 'failed'" class="btn btn-sm" @click="openFailed">Servers</button>

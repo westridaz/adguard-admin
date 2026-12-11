@@ -315,7 +315,7 @@ onMounted(async () => { await Promise.all([load(), loadCatalogs()]) })
   </Modal>
 
   <!-- Popular catalog modal -->
-  <Modal v-if="showCatalog" :title="catalogKind === 'allowlist' ? 'Popular allowlists' : 'Popular blocklists'" @close="showCatalog = false">
+  <Modal v-if="showCatalog" size="lg" :title="catalogKind === 'allowlist' ? 'Popular allowlists' : 'Popular blocklists'" @close="showCatalog = false">
     <p class="muted" style="margin-top:0">Added as global lists (every server). You can re-scope them afterwards.</p>
     <div class="catalog">
       <div v-for="c in catalogList" :key="c.url" class="catalog-row">

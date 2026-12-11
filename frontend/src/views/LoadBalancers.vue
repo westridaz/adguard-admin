@@ -915,7 +915,7 @@ onMounted(load)
     </template>
   </Modal>
 
-  <Modal v-if="logsTarget" :title="`${logsService} logs — ${agentName(logsTarget.agent_id)}`" @close="logsTarget = null">
+  <Modal v-if="logsTarget" size="lg" :title="`${logsService} logs — ${agentName(logsTarget.agent_id)}`" @close="logsTarget = null">
     <div class="flex" style="gap:10px;margin-bottom:12px">
       <select v-model="logsService" style="width:auto" @change="fetchLogs">
         <option v-if="!isIpvs(logsTarget)" value="dnsdist">dnsdist</option>

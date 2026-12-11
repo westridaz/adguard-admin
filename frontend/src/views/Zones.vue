@@ -110,6 +110,7 @@ onMounted(load)
       <div class="form-row">
         <label>IPv6 virtual IP (CIDR)</label>
         <input v-model="form.vip6" placeholder="2001:db8::53/64" />
+        <div class="hint">Optional, with or without the IPv4 one. Runs as its own VRRP instance over IPv6 multicast and fails over together with the IPv4 VIP. dnsdist mode only.</div>
       </div>
       <div class="form-row">
         <label>VRRP router id</label>
@@ -120,9 +121,7 @@ onMounted(load)
       One address clients use for the whole zone. It floats between the zone's load balancers with
       VRRP, so a VIP needs at least one balancer in this zone (see <router-link to="/load-balancers">Load Balancers</router-link>).
       Leave blank for no VIP. The router id must be unique per LAN segment (1–255); blank picks one.
-      The IPv6 VIP is optional and can be used with or without the IPv4 one. It runs as its own VRRP instance
-      (multicast, so the balancers must share an L2 segment that passes IPv6 multicast) and fails over together
-      with the IPv4 VIP. It is supported in dnsdist mode only, not IPVS direct routing.
+      IPv6 failover needs the balancers on a Layer 2 segment that passes IPv6 multicast.
     </div>
     <template #footer>
       <button class="btn" @click="showModal = false">Cancel</button>

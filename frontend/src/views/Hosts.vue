@@ -300,7 +300,7 @@ onMounted(() => { load(); loadManifest() })
     </div>
   </div>
 
-  <Modal v-if="logsTarget" :title="`Logs — ${logsTarget.name}`" @close="logsTarget = null">
+  <Modal v-if="logsTarget" size="lg" :title="`Logs — ${logsTarget.name}`" @close="logsTarget = null">
     <div class="flex" style="gap:10px;margin-bottom:12px">
       <select v-model="logsService" style="width:auto" @change="fetchLogs">
         <option v-for="s in SERVICES" :key="s" :value="s">{{ s }}</option>

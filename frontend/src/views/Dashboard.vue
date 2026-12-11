@@ -121,6 +121,16 @@ function ago(d) {
 }
 const critical = computed(() => attention.value.filter((i) => i.severity === 'critical').length)
 const warnings = computed(() => attention.value.filter((i) => i.severity === 'warning').length)
+const statusKind = computed(() => (critical.value ? 'critical' : warnings.value ? 'warning' : 'ok'))
+const statusTitle = computed(() => {
+  if (critical.value) return `${critical.value} critical issue${critical.value === 1 ? '' : 's'}`
+  if (warnings.value) return `${warnings.value} warning${warnings.value === 1 ? '' : 's'}`
+  return 'All clear'
+})
+const statusSub = computed(() => (attention.value.length
+  ? 'Details below'
+  : `${stats.value?.servers_online ?? 0} of ${stats.value?.servers ?? 0} servers reporting`))
+const tileTone = (t) => (!t.of ? 'idle' : t.value === t.of ? 'ok' : 'bad')
 const tiles = computed(() => {
   const s = stats.value || {}
   const list = [
@@ -144,20 +154,41 @@ const tiles = computed(() => {
       </button>
     </div>
   </div>
-  <div class="content" v-if="stats">
+  <div class="content dash" v-if="stats">
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
 
-    <!-- Needs attention -->
-    <div class="card attention" :class="critical ? 'has-critical' : warnings ? 'has-warning' : 'all-clear'" style="margin-bottom:24px">
-      <div class="card-header">
-        <h2>
-          <span v-if="!attention.length">All clear</span>
-          <span v-else>Needs attention</span>
-        </h2>
-        <span class="muted" v-if="attention.length">{{ critical }} critical · {{ warnings }} warning{{ warnings === 1 ? '' : 's' }}</span>
-        <span class="muted" v-else>{{ stats.servers_online }} of {{ stats.servers }} servers reporting</span>
+    <!-- Fleet health: one strip, problems first -->
+    <section class="card health" aria-label="Fleet health">
+      <div class="health-status" :class="statusKind">
+        <span class="status-dot" aria-hidden="true"></span>
+        <div>
+          <div class="health-title">{{ statusTitle }}</div>
+          <div class="health-sub">{{ statusSub }}</div>
+        </div>
       </div>
-      <div v-if="attention.length" class="attention-list">
+      <div class="health-metrics">
+        <router-link v-for="t in tiles" :key="t.label" :to="t.link" class="metric">
+          <span class="metric-value" :class="tileTone(t)">{{ t.value }}<small>/{{ t.of }}</small></span>
+          <span class="metric-label">{{ t.label }}</span>
+        </router-link>
+        <div class="metric">
+          <span class="metric-value">{{ overview?.fleet?.qps == null ? '—' : fixed(overview.fleet.qps) }}</span>
+          <span class="metric-label">Queries/s now</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value">{{ overview?.fleet ? overview.fleet.blocked_pct + '%' : '—' }}</span>
+          <span class="metric-label">Blocked, last 24 h</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Needs attention: only when there is something to act on -->
+    <section v-if="attention.length" class="card attention" :class="critical ? 'has-critical' : 'has-warning'" aria-label="Needs attention">
+      <div class="card-header">
+        <h2>Needs attention</h2>
+        <span class="muted">{{ critical }} critical, {{ warnings }} warning{{ warnings === 1 ? '' : 's' }}</span>
+      </div>
+      <div class="attention-list">
         <router-link v-for="(i, idx) in attention" :key="idx" :to="i.link" class="attention-item">
           <span class="sev-dot" :class="i.severity"></span>
           <span class="attention-kind">{{ i.kind.replace('_', ' ') }}</span>
@@ -165,89 +196,90 @@ const tiles = computed(() => {
           <span class="attention-msg">{{ i.message }}</span>
         </router-link>
       </div>
-      <div v-else class="hint" style="padding:0 16px 14px">Every server, host and balancer is online and in sync.</div>
-    </div>
+    </section>
 
-    <!-- Fleet -->
-    <div class="stats-grid stats-grid-compact">
-      <router-link v-for="t in tiles" :key="t.label" :to="t.link" class="stat stat-link">
-        <div class="value" :class="t.of ? (t.value === t.of ? 'green' : 'red') : ''">{{ t.value }}<span class="muted" style="font-size:18px">/{{ t.of }}</span></div>
-        <div class="label">{{ t.label }}</div>
-      </router-link>
-      <div class="stat">
-        <div class="value">{{ overview?.fleet?.qps == null ? '—' : fixed(overview.fleet.qps) }}</div>
-        <div class="label">Queries/s now</div>
+    <!-- Zones as rows -->
+    <section v-if="zones.length" class="card">
+      <div class="card-header">
+        <h2>Zones</h2>
+        <router-link class="muted" to="/zones">Manage zones</router-link>
       </div>
-      <div class="stat">
-        <div class="value">{{ overview?.fleet ? overview.fleet.blocked_pct + '%' : '—' }}</div>
-        <div class="label">Blocked, last 24 h</div>
+      <table class="zone-table">
+        <thead>
+          <tr>
+            <th>Zone</th><th>Virtual IPs</th><th>VIP owner</th><th>Servers</th><th>Backends</th>
+            <th class="num">Queries/s</th><th class="num">Blocked, 24 h</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="z in zones" :key="z.id">
+            <td>
+              <div class="zone-name">
+                <ZoneBadge :id="z.id" :label="z.name" />
+                <span v-if="zoneCard(z).mode" class="badge" :class="'mode-' + zoneCard(z).mode">{{ zoneCard(z).mode }}</span>
+              </div>
+            </td>
+            <td>
+              <div v-if="z.vip" class="mono vip-line"><span class="fam">v4</span>{{ z.vip }}</div>
+              <div v-if="z.vip6" class="mono vip-line"><span class="fam">v6</span>{{ z.vip6 }}</div>
+              <span v-if="!z.vip && !z.vip6" class="muted">None</span>
+            </td>
+            <td>
+              <template v-if="z.vip || z.vip6">
+                <strong v-if="zoneCard(z).owner">{{ zoneCard(z).owner }}</strong>
+                <span v-else-if="!zoneCard(z).balancers" class="tone-amber">No balancer</span>
+                <span v-else class="tone-red">No owner</span>
+              </template>
+              <span v-else class="muted">—</span>
+            </td>
+            <td :class="zoneCard(z).servers && zoneCard(z).serversOnline < zoneCard(z).servers ? 'tone-amber' : ''">
+              {{ zoneCard(z).serversOnline }} / {{ zoneCard(z).servers }}
+            </td>
+            <td>
+              <span v-if="zoneCard(z).balancers" :class="zoneCard(z).backendsTotal && zoneCard(z).backendsUp < zoneCard(z).backendsTotal ? 'tone-amber' : ''">{{ zoneCard(z).backendsUp }} / {{ zoneCard(z).backendsTotal }}</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">{{ zoneCard(z).traffic?.qps == null ? '—' : fixed(zoneCard(z).traffic.qps) }}</td>
+            <td class="num">{{ zoneCard(z).traffic ? zoneCard(z).traffic.blocked_pct + '%' : '—' }}</td>
+            <td>
+              <div class="row-actions">
+                <router-link class="btn btn-sm" :to="{ path: '/traffic', query: { zone: z.id } }">Traffic</router-link>
+                <router-link v-if="z.vip || z.vip6" class="btn btn-sm" to="/load-balancers">Balancers</router-link>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section v-else class="card">
+      <div class="empty">
+        No zones yet. <router-link to="/zones">Create a zone</router-link> to group servers, records and a shared virtual IP.
       </div>
-    </div>
-
-    <!-- Zones -->
-    <template v-if="zones.length">
-      <div class="toolbar"><h2 style="font-size:16px">Zones</h2><router-link class="muted" to="/zones">Zones →</router-link></div>
-      <div class="stats-grid">
-        <div v-for="z in zones" :key="z.id" class="tile">
-          <div class="flex gap-between">
-            <ZoneBadge :id="z.id" :label="z.name" />
-            <span v-if="zoneCard(z).mode" class="badge" :class="'mode-' + zoneCard(z).mode">{{ zoneCard(z).mode }}</span>
-          </div>
-          <div v-if="z.vip" class="vip" style="margin-top:8px">{{ z.vip }}</div>
-          <div v-if="z.vip6" class="vip" :style="{ marginTop: z.vip ? '2px' : '8px' }">{{ z.vip6 }}</div>
-          <div v-if="z.vip || z.vip6" class="row">
-            <span class="muted">VIP owner</span>
-            <strong v-if="zoneCard(z).owner">{{ zoneCard(z).owner }}</strong>
-            <span v-else-if="!zoneCard(z).balancers" style="color:var(--amber)">no balancer</span>
-            <span v-else style="color:var(--red)">none</span>
-          </div>
-          <div class="row">
-            <span class="muted">Queries/s</span>
-            <strong>{{ zoneCard(z).traffic?.qps == null ? '—' : fixed(zoneCard(z).traffic.qps) }}</strong>
-          </div>
-          <div class="row">
-            <span class="muted">Blocked, 24 h</span>
-            <strong>{{ zoneCard(z).traffic ? zoneCard(z).traffic.blocked_pct + '%' : '—' }}</strong>
-          </div>
-          <div class="row">
-            <span class="muted">Servers online</span>
-            <strong :style="zoneCard(z).servers && zoneCard(z).serversOnline < zoneCard(z).servers ? 'color:var(--amber)' : ''">{{ zoneCard(z).serversOnline }} / {{ zoneCard(z).servers }}</strong>
-          </div>
-          <div v-if="zoneCard(z).balancers" class="row">
-            <span class="muted">Backends up</span>
-            <strong :style="zoneCard(z).backendsTotal && zoneCard(z).backendsUp < zoneCard(z).backendsTotal ? 'color:var(--amber)' : ''">{{ zoneCard(z).backendsUp }} / {{ zoneCard(z).backendsTotal }}</strong>
-          </div>
-          <div class="row" style="margin-top:10px">
-            <router-link class="muted" :to="{ path: '/traffic', query: { zone: z.id } }">Traffic →</router-link>
-            <router-link v-if="z.vip" class="muted" to="/load-balancers">Balancers →</router-link>
-          </div>
-        </div>
-      </div>
-    </template>
+    </section>
 
     <!-- Traffic -->
-    <div class="card" style="margin-top:8px">
+    <section class="card">
       <div class="card-header">
         <h2>Traffic</h2>
         <div class="filters">
-          <select v-model="chartZone">
+          <select v-model="chartZone" aria-label="Zone">
             <option value="">All zones</option>
             <option v-for="z in zones" :key="z.id" :value="String(z.id)">{{ z.name }}</option>
           </select>
-          <select v-model="range">
+          <select v-model="range" aria-label="Time range">
             <option v-for="[v, l] in RANGES" :key="v" :value="v">{{ l }}</option>
           </select>
-          <router-link class="muted" to="/traffic">Details →</router-link>
+          <router-link class="muted" to="/traffic">Top domains and clients</router-link>
         </div>
       </div>
-      <div style="padding:8px 16px 14px">
-        <SeriesChart :points="series?.points || []" :series="SERIES" :range-seconds="RANGE_SECONDS[range]" :height="240" />
+      <div class="chart-wrap">
+        <SeriesChart :points="series?.points || []" :series="SERIES" :range-seconds="RANGE_SECONDS[range]" :height="320" />
         <div class="hint" style="margin-top:8px">
           Fleet-wide, summed over {{ series?.entities ?? 0 }} server{{ series?.entities === 1 ? '' : 's' }}, one point per {{ series ? (series.step_s >= 3600 ? series.step_s / 3600 + ' h' : series.step_s / 60 + ' min') : '…' }}.
           <span v-if="overview?.as_of">Latest sample {{ ago(overview.as_of) }}.</span>
         </div>
       </div>
-    </div>
+    </section>
   </div>
   <div v-else-if="!loading" class="content"><div class="empty">Could not load the dashboard.</div></div>
 </template>
