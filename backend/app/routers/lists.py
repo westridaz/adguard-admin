@@ -88,7 +88,7 @@ def _count(session: Session, dl: DomainList) -> int:
 # --------------------------------------------------------------------------- #
 @router.get("", response_model=list[DomainListRead])
 def list_lists(_: CurrentUser, session: SessionDep, kind: FilterKind | None = Query(default=None)):
-    stmt = select(DomainList).order_by(func.lower(DomainList.name), DomainList.id)
+    stmt = select(DomainList).order_by(DomainList.builtin.desc(), func.lower(DomainList.name), DomainList.id)
     if kind is not None:
         stmt = stmt.where(DomainList.kind == kind)
     return [_read(session, d, True) for d in session.exec(stmt).all()]

@@ -353,3 +353,12 @@ def test_slug_can_be_changed_and_lists_sorted(client, editor_headers):
 def test_allow_auto_format():
     text = "@@||ok.example.com^\nplain.example.org\n# note\n||blocked.example.net^\n"
     assert custom.parse_text(text, "allow-auto", limit=10) == {"ok.example.com", "plain.example.org"}
+
+
+def test_default_lists_come_first(client, editor_headers, session):
+    from app.models import DomainList
+    client.post("/api/lists", json={"name": "Aardvark", "kind": "blocklist"}, headers=editor_headers)
+    session.add(DomainList(slug="zz-default", name="Zeta default", kind="blocklist", builtin=True))
+    session.commit()
+    names = [x["name"] for x in client.get("/api/lists?kind=blocklist", headers=editor_headers).json()]
+    assert names == ["Zeta default", "Aardvark"]
