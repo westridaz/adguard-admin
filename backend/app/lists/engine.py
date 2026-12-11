@@ -1,6 +1,7 @@
 """Refreshing sources, rendering lists, and subscribing them on servers."""
 from __future__ import annotations
 
+from email.utils import format_datetime
 import asyncio
 import logging
 import secrets
@@ -147,11 +148,21 @@ def render(session: Session, dl: DomainList) -> Iterator[str]:
     local = []
     if dl.include_local:
         local = [e.domain for e in session.exec(select(LocalEntry).where(LocalEntry.kind == dl.kind)).all()]
+    now = _now()
+    total = sum(1 for _ in store.merged(keys, local))
+    srcs = session.exec(select(ListSource).where(ListSource.id.in_(dl.source_ids or [0]))).all()
+    hours = min([s.interval_hours for s in srcs] or [6])
+    desc = " ".join(dl.description.split()) or f"Combined DNS {'allowlist' if allow else 'blocklist'}"
     yield f"! Title: {dl.name}\n"
-    if dl.description:
-        yield f"! Description: {' '.join(dl.description.split())}\n"
-    yield f"! Last modified: {_now().strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
+    yield f"! Description: {desc}\n"
     yield f"! Sources: {len(keys)}{' + local entries' if local else ''}\n"
+    yield f"! Last modified: {format_datetime(now)}\n"
+    yield f"! Version: {now.strftime('%Y%m%d%H%M%S')}\n"
+    yield f"! Unique domains: {total:,}\n"
+    yield f"! Expires: {hours} hours\n"
+    yield f"! Homepage: {settings.public_base_url.rstrip('/')}\n"
+    yield "! Generator: AdGuard Admin\n"
+    yield "!\n"
     prefix, suffix = ("@@||", "^") if allow else ("||", "^")
     for d in store.merged(keys, local):
         yield f"{prefix}{d}{suffix}\n"

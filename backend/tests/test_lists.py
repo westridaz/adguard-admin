@@ -315,7 +315,7 @@ def test_published_files_need_no_login(client, seeded, session):
     r = client.get("/lists/fraude-nl.txt")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
     assert "||a.nl^" in r.text and "||b.nl^" in r.text
-    body = lambda t: [ln for ln in t.splitlines() if not ln.startswith("! Last modified")]  # noqa: E731
+    body = lambda t: [ln for ln in t.splitlines() if not ln.startswith(("! Last modified", "! Version"))]  # noqa: E731
     assert body(client.get("/fraude-nl.txt").text) == body(r.text)      # the old dashboard's address
     assert client.get("/lists/nope.txt").status_code == 404
     assert client.get("/fraude-missing.txt").status_code == 404
