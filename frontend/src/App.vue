@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import { theme, toggleTheme } from './theme'
@@ -44,18 +44,16 @@ const groups = computed(() => [
   ] }] : []),
 ])
 
-const NAV_KEY = 'nav-groups'
-const DEFAULT_OPEN = { insight: true, fleet: true, dns: true, operations: false, admin: false }
-const openState = reactive({ ...DEFAULT_OPEN })
-try { Object.assign(openState, JSON.parse(localStorage.getItem(NAV_KEY) || '{}')) } catch { /* private mode: defaults */ }
-function saveOpen() { try { localStorage.setItem(NAV_KEY, JSON.stringify(openState)) } catch { /* ignore */ } }
+// Accordion: one group open at a time, so the menu stays short. The group that
+// holds the current page opens itself on navigation.
+const openId = ref('')
 const isActive = (item) => (item.to === '/' ? route.path === '/' : route.path === item.to || route.path.startsWith(item.to + '/'))
 const hasActive = (g) => g.items.some(isActive)
-const isOpen = (g) => !!openState[g.id]
-function toggle(g) { openState[g.id] = !openState[g.id]; saveOpen() }
+const isOpen = (g) => openId.value === g.id
+function toggle(g) { openId.value = openId.value === g.id ? '' : g.id }
 watch(() => route.path, () => {
   const g = groups.value.find(hasActive)
-  if (g && !openState[g.id]) { openState[g.id] = true; saveOpen() }
+  openId.value = g ? g.id : ''
 }, { immediate: true })
 
 // The "pushing changes" toast. Success fades on its own; a failure stays until
