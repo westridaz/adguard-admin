@@ -193,7 +193,7 @@ def balancer_values(lb: LoadBalancer, *, prev: MetricSample | None, at: datetime
     }
     ks = lb.keepalived_state if isinstance(lb.keepalived_state, dict) else {}
     if ks:
-        v["vip_owner"] = 1 if ks.get("vip_owner") else 0
+        v["vip_owner"] = 1 if ks.get("vip_owner") and lb.status == SyncStatus.online else 0
     if lb.mode == LbMode.ipvs:
         ipvs = ks.get("ipvs") if isinstance(ks.get("ipvs"), dict) else {}
         backends = [b for b in (ipvs.get("backends") or []) if isinstance(b, dict)]
@@ -566,7 +566,12 @@ def attention(session: Session, *, last_sync: datetime | None) -> list[dict]:
         zone = zones.get(zone_id)
         if not zone or not (zone.vip or zone.vip6):
             continue
-        states = [lb.keepalived_state for lb in group if isinstance(lb.keepalived_state, dict)]
+        # An offline host's last report still says owner, so only balancers that
+        # answered count; with none reachable the offline alert already covers it.
+        states = [
+            lb.keepalived_state for lb in group
+            if isinstance(lb.keepalived_state, dict) and lb.status == SyncStatus.online
+        ]
         if states and not any(ks.get("vip_owner") for ks in states):
             vips = " and ".join(v for v in (zone.vip, zone.vip6) if v)
             add("critical", "zone", zone.id, zone.name, f"no balancer holds the VIP {vips}", "/load-balancers")

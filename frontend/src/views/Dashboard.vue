@@ -96,7 +96,8 @@ const agentName = (id) => agents.value.find((a) => a.id === id)?.name || null
 const zoneTraffic = (zoneId) => overview.value?.zones?.find((z) => z.zone_id === zoneId) || null
 function zoneCard(z) {
   const zoneLbs = lbs.value.filter((l) => l.zone_id === z.id)
-  const owner = zoneLbs.find((l) => l.keepalived_state?.vip_owner) || null
+  // An offline balancer's last report still says owner; ignore that stale claim.
+  const owner = zoneLbs.find((l) => l.status === 'online' && l.keepalived_state?.vip_owner) || null
   const src = owner || zoneLbs[0] || null
   const backends = src?.backends || []
   const t = zoneTraffic(z.id)

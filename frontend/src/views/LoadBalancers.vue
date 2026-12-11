@@ -85,7 +85,9 @@ function qpsOf(lb) {
   if (!bs.length) return null
   return bs.reduce((n, b) => n + Number(b.live.qps || 0), 0)
 }
-function vipOwner(lb) { return !!lb.keepalived_state?.vip_owner }
+// An offline host's last report still says owner; that claim is stale, so only a
+// balancer that is reachable counts as holding the VIP.
+function vipOwner(lb) { return lb.status === 'online' && !!lb.keepalived_state?.vip_owner }
 // In ipvs mode only the VIP owner schedules queries; a standby's counters are
 // history from its last spell as owner. Agents report `director` since the
 // sync-daemon fix; older ones fall back to the VIP ownership flag.
