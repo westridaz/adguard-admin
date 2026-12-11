@@ -31,9 +31,13 @@ server comes back online.
   (mutual TLS, certificate issued against a key generated on the box). The control
   plane then installs and configures AdGuard Home and/or dnsdist on the host and keeps
   them converged; AdGuard's API never has to be exposed on the LAN.
-- **Load balancing** — a **dnsdist** balancer per zone in front of the zone's AdGuard
-  servers, with health checks, per-backend stats and drains, and an optional **virtual
-  IP** per zone floated with keepalived so the balancer itself is redundant.
+- **Load balancing** — a balancer per zone in front of the zone's AdGuard servers: a
+  **dnsdist** proxy, or **IPVS direct routing** so AdGuard logs real client addresses,
+  with health checks, per-backend stats and drains. Each zone can have an IPv4 VIP, an
+  IPv6 VIP or both, floated with keepalived so the balancer itself is redundant.
+- **Settings sync** — beyond records and lists, keep AdGuard's general settings,
+  DNS config, access lists, clients, DHCP and theme the same across servers, with
+  global, zone and per-server overrides.
 - **Automatic updates** — keep the AdGuard Home **installations** current, not just
   their config: bare-metal boxes are upgraded over AdGuard's own control API on a
   schedule (with an optional maintenance window), and Docker hosts get a one-line
@@ -80,7 +84,8 @@ Full guides live in [`docs/`](docs/README.md):
 | [Filtering](docs/filtering.md) | Blocklists, allowlists and blocked services |
 | [Provisioning](docs/provisioning.md) | One-line install of a managed host (AdGuard Home and/or dnsdist) |
 | [Hosts](docs/hosts.md) | The agent: what it runs, its security model, the Hosts page |
-| [Load balancing](docs/load-balancing.md) | dnsdist balancers, zone virtual IPs, what the stats mean |
+| [Load balancing](docs/load-balancing.md) | dnsdist and IPVS balancers, IPv4/IPv6 zone virtual IPs, what the stats mean |
+| [Settings sync](docs/settings-sync.md) | Keeping AdGuard settings, clients and DHCP the same across servers |
 | [Updates](docs/updates.md) | Keeping the AdGuard Home containers/binaries themselves up to date |
 | [Dashboard, traffic & query log](docs/dashboard-and-query-log.md) | The health view, traffic history and the combined query log |
 | [Observability](docs/observability.md) | The sample store, retention, and scraping the fleet with Prometheus |
@@ -104,31 +109,113 @@ create unless you opt in per server.
 
 ## Quick start (Docker)
 
-The whole app ships as a **single container**: a multi-stage build compiles the
-Vue SPA and bakes it into the FastAPI image, which serves both the UI and the API
-on one port.
+The whole app is a **single container**: the FastAPI backend serves the Vue UI and the
+API on one port. A prebuilt image is published to GitHub Container Registry on every
+push to `main`, so there is nothing to compile.
+
+**You need:** Docker with the Compose plugin, and `openssl` (or any way to make two
+random keys). Pick a machine the AdGuard hosts can reach, because each host's agent
+connects back to this app to enroll.
+
+**1. Get the files**
 
 ```bash
+git clone https://github.com/westridaz/adguard-admin.git
 cd adguard-admin
-cat > .env <<EOF
-SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
-FERNET_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(16))")
-PUBLIC_BASE_URL=http://localhost:8080
-FRONTEND_URL=http://localhost:8080
-CORS_ORIGINS=http://localhost:8080
-EOF
-
-docker compose up --build
 ```
 
-Everything is served on **<http://localhost:8080>**:
+**2. Create `.env`**
 
-- UI: <http://localhost:8080>
-- API docs: <http://localhost:8080/docs>
+Replace `192.168.1.10` with the address you will open the app on (an IP or a DNS
+name). The hosts you provision use `PUBLIC_BASE_URL` to enroll, so it must be
+reachable from them and must not be `localhost` unless everything runs on one machine.
 
-Log in with the bootstrap admin and **change the password immediately** (Users page).
+```bash
+BASE=http://192.168.1.10:8080
+
+cat > .env <<EOF
+SECRET_KEY=$(openssl rand -base64 48 | tr -d '\n')
+FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n')
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=\n')
+PUBLIC_BASE_URL=$BASE
+FRONTEND_URL=$BASE
+CORS_ORIGINS=$BASE
+EOF
+chmod 600 .env
+```
+
+`SECRET_KEY` signs logins and `FERNET_KEY` encrypts stored passwords and the CA key.
+The app refuses to start without them, with a placeholder, or with `admin` as the
+password, and prints every problem it found.
+
+**3. Start it**
+
+```bash
+docker compose pull
+docker compose up -d
+docker compose logs -f app      # wait for "Application startup complete", then Ctrl+C
+```
+
+The compose file uses `ghcr.io/westridaz/adguard-admin:latest`. To build from source
+instead, run `docker compose up -d --build` (compose builds when the image is missing
+or you pass `--build`).
+
+**4. Log in**
+
+Open `http://<your-address>:8080` (API docs at `/docs`) and sign in as `admin` with the
+password from `.env`:
+
+```bash
+grep ADMIN_PASSWORD .env
+```
+
+The bootstrap account is only created when the database is empty. Change the password
+on the **Users** page right away, then follow [Getting started](docs/getting-started.md)
+to create a zone and add your first server or host.
+
+### Keep these safe
+
+Your state lives in the `adguard_admin_data` Docker volume, and `.env` holds the keys that
+unlock it. **Back up both.** The app creates a certificate authority on first start; every
+host agent trusts that CA. If you lose the volume or the `FERNET_KEY`, or start a fresh
+install, the app gets a new CA and the existing agents reject it (the Hosts page shows
+`certificate verify failed`). Moving to a new machine means copying the volume and `.env`
+together, and updating `PUBLIC_BASE_URL` if the address changed.
+
+```bash
+# back up the data volume to ./adguard-admin-backup.tgz
+docker run --rm -v adguard_admin_data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/adguard-admin-backup.tgz -C /data .
+```
+
+### Update
+
+```bash
+docker compose pull && docker compose up -d --force-recreate
+```
+
+Then hard refresh the browser (Ctrl/Cmd + Shift + R). New releases also ship a new host
+agent: on the **Hosts** page, an **update available** badge appears and the row menu's
+**Update agent** upgrades it.
+
+### Start over
+
+```bash
+docker compose down -v          # deletes the data volume: records, users, the CA
+rm .env                          # then redo step 2
+```
+
+Hosts that were enrolled with the old install must be reset before they can enroll again:
+`sudo systemctl stop adguard-admin-agent && sudo rm -rf /etc/adguard-admin-agent`, then run
+the new install command from **Provisioning**.
+
+### Behind HTTPS
+
+Put a reverse proxy (Caddy, nginx, Traefik) in front of port 8080, set
+`PUBLIC_BASE_URL`, `FRONTEND_URL` and `CORS_ORIGINS` to the `https://` address, and
+recreate the container. Agents enroll over `PUBLIC_BASE_URL`, and the enrollment token
+and certificate travel over it, so use HTTPS beyond a trusted LAN.
 
 ## Local development
 

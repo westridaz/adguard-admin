@@ -10,26 +10,37 @@ SPA and bakes it into the FastAPI image, which serves both the UI and the API on
 port.
 
 ```bash
-git clone <this-repo> adguard-admin
+git clone https://github.com/westridaz/adguard-admin.git
 cd adguard-admin
 
-cat > .env <<EOF
-SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
-FERNET_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(16))")
-PUBLIC_BASE_URL=http://localhost:8080
-FRONTEND_URL=http://localhost:8080
-CORS_ORIGINS=http://localhost:8080
-EOF
+# The address you will open the app on. Hosts you provision enroll through it,
+# so it must be reachable from them (not localhost unless everything is on one box).
+BASE=http://192.168.1.10:8080
 
-docker compose up --build
+cat > .env <<EOF
+SECRET_KEY=$(openssl rand -base64 48 | tr -d '\n')
+FERNET_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n')
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=\n')
+PUBLIC_BASE_URL=$BASE
+FRONTEND_URL=$BASE
+CORS_ORIGINS=$BASE
+EOF
+chmod 600 .env
+
+docker compose pull
+docker compose up -d
 ```
 
-Everything is served on **<http://localhost:8080>**:
+The compose file pulls a prebuilt image; use `docker compose up -d --build` to build
+it from source. Back up the data volume and `.env` together: the volume holds the CA
+your host agents trust, and `FERNET_KEY` unlocks it (see the
+[README](../README.md#keep-these-safe)).
 
-- **UI** — <http://localhost:8080>
-- **API docs** (OpenAPI/Swagger) — <http://localhost:8080/docs>
+Everything is served on port **8080** of that machine:
+
+- **UI** — `http://<your-address>:8080`
+- **API docs** (OpenAPI/Swagger) — `http://<your-address>:8080/docs`
 
 `SECRET_KEY` signs login tokens; `FERNET_KEY` encrypts your AdGuard server passwords at
 rest. Both are required, and **the app refuses to start without them** — it prints
