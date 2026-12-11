@@ -561,6 +561,11 @@ def _record_agent(outcome: AgentOutcome) -> None:
         if outcome.update_requested:
             agent.update_attempted_at = _now()
             agent.update_error = outcome.update_error
+        # An update error means nothing once the host runs the shipped build
+        # (it may be a leftover such as "already on the shipped version").
+        shipped = agent_bin.shipped_version()
+        if agent.update_error and shipped and (agent.version or "").strip() == shipped:
+            agent.update_error = None
         session.add(agent)
         for server_id, status in outcome.adguard_status.items():
             server = session.get(Server, server_id)
