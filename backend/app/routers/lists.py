@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import re
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session, select
 
@@ -184,7 +184,7 @@ def list_sources(_: CurrentUser, session: SessionDep):
 
 
 @router.post("/sources", response_model=ListSourceRead, status_code=status.HTTP_201_CREATED)
-def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionDep):
+def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionDep, background: BackgroundTasks):
     if not 1 <= payload.interval_hours <= 24 * 30:
         raise HTTPException(status_code=400, detail="interval_hours must be between 1 and 720")
     try:
@@ -205,6 +205,9 @@ def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionD
     session.add(src)
     session.commit()
     session.refresh(src)
+    if src.enabled:
+        # Fetch it right away instead of waiting for the next background pass.
+        background.add_task(lists_engine.refresh_source, src.id)
     return src
 
 
