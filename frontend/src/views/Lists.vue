@@ -1,4 +1,5 @@
 <script setup>
+import ListsNav from '../components/ListsNav.vue'
 // Blocklists / Allowlists: the lists this app builds from its sources, and
 // where each one applies (all servers, some zones, or one server).
 import { ref, computed, onMounted, watch } from 'vue'
@@ -123,6 +124,7 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
 </script>
 
 <template>
+  <ListsNav />
   <div class="topbar">
     <h1>{{ isAllow ? 'Allowlists' : 'Blocklists' }}</h1>
     <button v-if="auth.isEditor" class="btn btn-primary" @click="open(null)">+ New {{ noun }}</button>

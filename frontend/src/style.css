@@ -766,3 +766,9 @@ a.stat-tile:hover { background: var(--hover); }
 .list-url { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
 .list-url .mono { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .list-url .btn { flex: none; }
+
+/* Lists sub-navigation (Blocklists / Allowlists / Sources) */
+.segmented .seg { padding: 7px 16px; font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; border-right: 1px solid var(--border); }
+.segmented .seg:last-child { border-right: 0; }
+.segmented .seg:hover:not(.on) { background: var(--bg); }
+.segmented .seg.on { background: var(--primary); color: #fff; }

@@ -31,6 +31,7 @@ const routes = [
   { path: '/records', name: 'records', component: Records },
   { path: '/dns-settings', name: 'dns-settings', component: DnsSettings },
   { path: '/filtering', name: 'filtering', component: Filtering },
+  { path: '/lists', redirect: '/lists/blocklists' },
   { path: '/lists/blocklists', name: 'lists-blocklists', component: Lists, props: { kind: 'blocklist' } },
   { path: '/lists/allowlists', name: 'lists-allowlists', component: Lists, props: { kind: 'allowlist' } },
   { path: '/lists/sources', name: 'lists-sources', component: ListSources },

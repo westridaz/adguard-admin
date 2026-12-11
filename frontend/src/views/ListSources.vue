@@ -1,4 +1,5 @@
 <script setup>
+import ListsNav from '../components/ListsNav.vue'
 // Sources: where the domains come from. Built-in sources are scraped from
 // fraud-warning sites; imported ones are lists downloaded from a URL.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -89,6 +90,7 @@ async function openHistory(s) {
 </script>
 
 <template>
+  <ListsNav />
   <div class="topbar">
     <h1>Sources</h1>
     <button v-if="auth.isEditor" class="btn btn-primary" @click="open(null)">+ Add source</button>
