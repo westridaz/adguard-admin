@@ -3,6 +3,7 @@ services:
     # Prebuilt image from GitHub Actions; swap for `build: .` to build locally.
     image: ghcr.io/westridaz/adguard-admin:latest
     build: .
+    container_name: adguard-admin
     restart: unless-stopped
     environment:
       DATABASE_URL: sqlite:////data/adguard_admin.db

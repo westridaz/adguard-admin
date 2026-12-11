@@ -20,7 +20,7 @@ function toggle() {
       const below = window.innerHeight - r.bottom - 12
       const above = r.top - 12
       if (h > below && above > below) {
-        menuStyle.value = { position: 'fixed', bottom: `${window.innerHeight - r.top + 4}px`, right, maxHeight: `${above}px`, overflowY: 'auto' }
+        menuStyle.value = { position: 'fixed', top: 'auto', bottom: `${window.innerHeight - r.top + 4}px`, right, maxHeight: `${above}px`, overflowY: 'auto' }
       }
     })
   }
