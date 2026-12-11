@@ -18,7 +18,7 @@ import httpx
 from ..config import settings
 from .domains import DOMAIN, EXCLUDE
 
-FORMATS = ("auto", "domains", "adguard", "hosts", "allow-adguard", "allow-domains")
+FORMATS = ("auto", "domains", "adguard", "hosts", "allow-auto", "allow-adguard", "allow-domains")
 MAX_REDIRECTS = 3
 
 _ADGUARD = re.compile(r"^\|\|([a-z0-9._-]+)\^(?:\$important)?$", re.I)
@@ -66,6 +66,12 @@ def parse_line(line: str, fmt: str) -> str | None:
         return _clean(m[1], allow=True) if m else None
     if fmt == "allow-domains":
         return _clean(line.split()[0].split("#")[0], allow=True)
+    if fmt == "allow-auto":
+        for sub in ("allow-adguard", "allow-domains"):
+            got = parse_line(line, sub)
+            if got:
+                return got
+        return None
     # auto: decide per line
     for sub in ("adguard", "hosts", "domains"):
         got = parse_line(line, sub)

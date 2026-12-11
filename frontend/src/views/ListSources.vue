@@ -45,10 +45,16 @@ async function refreshNow(s) {
 }
 
 // ---- add / edit ----
-const FORMATS = [
-  ['auto', 'Detect automatically (blocking)'], ['domains', 'Plain domains, one per line'], ['adguard', 'AdGuard syntax (||example.com^)'],
-  ['hosts', 'Hosts file (0.0.0.0 example.com)'], ['allow-adguard', 'Allow: AdGuard syntax (@@||example.com^)'], ['allow-domains', 'Allow: plain domains'],
-]
+const FORMATS = {
+  blocklist: [['auto', 'Detect automatically'], ['domains', 'Plain domains, one per line'], ['adguard', 'AdGuard syntax (||example.com^)'],
+    ['hosts', 'Hosts file (0.0.0.0 example.com)']],
+  allowlist: [['allow-auto', 'Detect automatically'], ['allow-domains', 'Plain domains, one per line'],
+    ['allow-adguard', 'AdGuard syntax (@@||example.com^)']],
+}
+const formatOptions = computed(() => FORMATS[form.value.type] || FORMATS.blocklist)
+function onTypeChange() {
+  if (!formatOptions.value.some((f) => f[0] === form.value.format)) form.value.format = formatOptions.value[0][0]
+}
 const INTERVALS = [[1, 'Every hour'], [6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [72, 'Every 3 days'], [168, 'Weekly']]
 const show = ref(false)
 const editing = ref(null)
@@ -59,17 +65,21 @@ const saving = ref(false)
 function open(s) {
   editing.value = s
   formError.value = ''
-  form.value = s ? { name: s.name, url: s.url, format: s.format, interval_hours: s.interval_hours }
-    : { name: '', url: '', format: 'auto', interval_hours: 24 }
+  form.value = s ? { name: s.name, url: s.url, type: s.role, format: s.format, interval_hours: s.interval_hours }
+    : { name: '', url: '', type: 'blocklist', format: 'auto', interval_hours: 24 }
   show.value = true
+}
+function bodyOf() {
+  const { type, ...rest } = form.value
+  return rest
 }
 async function save() {
   formError.value = ''; saving.value = true
   try {
     if (editing.value) {
-      await api.patch(`/lists/sources/${editing.value.id}`, { ...form.value })
+      await api.patch(`/lists/sources/${editing.value.id}`, bodyOf())
     } else {
-      await api.post('/lists/sources', { ...form.value, enabled: true })
+      await api.post('/lists/sources', { ...bodyOf(), enabled: true })
     }
     show.value = false; await load()
   } catch (e) { formError.value = e.response?.data?.detail || 'Save failed' } finally { saving.value = false }
@@ -145,9 +155,14 @@ async function openHistory(s) {
     <div class="form-row"><label>Name</label><input v-model="form.name" placeholder="Hagezi Pro" /></div>
     <div class="form-row"><label>URL</label><input v-model="form.url" placeholder="https://example.com/list.txt" />
       <div class="hint">Must be https and a public address.</div></div>
+    <div class="form-row"><label>Type</label>
+      <div class="segmented" role="radiogroup" aria-label="Type">
+        <button v-for="o in [['blocklist', 'Blocklist'], ['allowlist', 'Allowlist']]" :key="o[0]" type="button" role="radio"
+          :class="{ on: form.type === o[0] }" :aria-checked="form.type === o[0]" @click="form.type = o[0]; onTypeChange()">{{ o[1] }}</button>
+      </div>
+      <div class="hint">A blocklist source can only go into blocklists, an allowlist source only into allowlists.</div></div>
     <div class="form-row"><label>Format</label>
-      <select v-model="form.format"><option v-for="f in FORMATS" :key="f[0]" :value="f[0]">{{ f[1] }}</option></select>
-      <div class="hint">Allow formats make this an allow source; it can then only go into allowlists.</div></div>
+      <select v-model="form.format"><option v-for="f in formatOptions" :key="f[0]" :value="f[0]">{{ f[1] }}</option></select></div>
     <div class="form-row"><label>Refresh</label>
       <select v-model="form.interval_hours"><option v-for="i in INTERVALS" :key="i[0]" :value="i[0]">{{ i[1] }}</option></select></div>
     <template #footer>

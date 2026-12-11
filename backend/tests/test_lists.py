@@ -348,3 +348,8 @@ def test_slug_can_be_changed_and_lists_sorted(client, editor_headers):
     assert client.get("/lists/fixed-name.txt").status_code == 200
     # saving a list with its own address again is fine
     assert client.patch(f"/api/lists/{b['id']}", json={"slug": "fixed-name"}, headers=editor_headers).status_code == 200
+
+
+def test_allow_auto_format():
+    text = "@@||ok.example.com^\nplain.example.org\n# note\n||blocked.example.net^\n"
+    assert custom.parse_text(text, "allow-auto", limit=10) == {"ok.example.com", "plain.example.org"}
