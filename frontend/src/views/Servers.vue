@@ -134,7 +134,7 @@ function openEdit(s) {
                  manage_filtering: s.manage_filtering, manage_settings: s.manage_settings,
                  manage_clients: s.manage_clients, manage_dhcp: s.manage_dhcp, auto_update: s.auto_update,
                  install_method: s.install_method, agent_id: s.agent_id || null,
-                 dns_port: s.dns_port ?? 53, expose_web_ui: !!s.expose_web_ui }
+                 dns_port: s.dns_port ?? 53, expose_web_ui: !!s.expose_web_ui, address6: s.address6 || '' }
   error.value = ''
   showModal.value = true
 }
@@ -510,6 +510,14 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
             <input type="checkbox" v-model="form.expose_web_ui" /> Expose AdGuard's web UI on the LAN
           </label>
           <div class="hint">Off keeps it on loopback; you still reach it through <strong>Open UI</strong> here.</div>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>IPv6 address (optional)</label>
+        <input v-model="form.address6" placeholder="detected from the host" spellcheck="false" />
+        <div class="hint">
+          Used by an IPVS balancer when the zone has an IPv6 VIP. Leave empty to use the address the agent reports on the VIP's network;
+          set it when the host has several IPv6 addresses and the wrong one is picked. Must be stable (not a privacy address).
         </div>
       </div>
     </template>

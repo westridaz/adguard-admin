@@ -13,6 +13,7 @@ from .validators import (
     validate_port,
     validate_priority,
     validate_router_id,
+    validate_address6,
     validate_server_url,
     validate_vip,
     validate_vip6,
@@ -172,6 +173,7 @@ class ServerRead(BaseModel):
     agent_id: Optional[int] = None
     dns_port: int = 53
     expose_web_ui: bool = False
+    address6: Optional[str] = None
     agent_state: Optional[dict] = None
     lb_state: Optional[dict] = None
     created_at: datetime
@@ -211,6 +213,12 @@ class ServerCreate(BaseModel):
     install_method: Optional[InstallMethod] = None
     dns_port: int = 53
     expose_web_ui: bool = False
+    address6: Optional[str] = None
+
+    @field_validator("address6")
+    @classmethod
+    def _check_address6(cls, v: Optional[str]) -> Optional[str]:
+        return validate_address6(v)
 
     @field_validator("name")
     @classmethod
@@ -240,6 +248,12 @@ class ServerUpdate(BaseModel):
     install_method: Optional[InstallMethod] = None
     dns_port: Optional[int] = None
     expose_web_ui: Optional[bool] = None
+    address6: Optional[str] = None
+
+    @field_validator("address6")
+    @classmethod
+    def _check_address6(cls, v: Optional[str]) -> Optional[str]:
+        return validate_address6(v)
 
     @field_validator("name")
     @classmethod
@@ -707,6 +721,7 @@ class LbBackendRead(BaseModel):
     server_id: int
     server_name: str
     address: str
+    address6: str = ""  # ipvs mode: the IPv6 address used for the IPv6 service
     port: int
     enabled: bool
     weight: int

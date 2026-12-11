@@ -23,7 +23,7 @@ const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || 'Unzoned'
 const formZone = computed(() => zones.value.find((z) => z.id === form.value.zone_id))
 const rolesOf = (t) => (Array.isArray(t.roles) && t.roles.length ? t.roles : ['adguard'])
 // IPVS direct routing has no address of its own: the zone VIP is the service.
-const ipvsMissingVip = computed(() => form.value.role_dnsdist && form.value.lb_mode === 'ipvs' && !formZone.value?.vip)
+const ipvsMissingVip = computed(() => form.value.role_dnsdist && form.value.lb_mode === 'ipvs' && !formZone.value?.vip && !formZone.value?.vip6)
 
 async function load() {
   const [t, z] = await Promise.all([api.get('/provision/tokens'), api.get('/zones')])

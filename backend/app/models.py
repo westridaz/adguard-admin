@@ -189,6 +189,9 @@ class Server(SQLModel, table=True):
     # Publish AdGuard's own web UI on the host's LAN address (0.0.0.0) instead of
     # keeping it on loopback behind the agent. Off by default.
     expose_web_ui: bool = False
+    # IPv6 address a balancer in IPVS mode reaches this backend on, when the
+    # one the agent detects is not the right one. Empty = detect.
+    address6: Optional[str] = None
     # Last AdGuard role status the agent reported (see docs/design/agent-api.md).
     agent_state: Optional[dict] = Field(default=None, sa_type=JSON)
     # What the zone's balancers currently think of this backend.

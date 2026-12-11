@@ -375,11 +375,7 @@ const lines = (t) => (t || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boole
 const formZone = computed(() => zones.value.find((z) => z.id === form.value.zone_id))
 const formIpvs = computed(() => form.value.mode === 'ipvs')
 // IPVS mode has no address of its own: the VIP *is* the service, so it is required.
-const formMissingVip = computed(() => formIpvs.value && !!form.value.zone_id && !formZone.value?.vip)
-// IPVS direct routing is IPv4 only; a zone with an IPv6 VIP must use dnsdist.
-const formIpv6Zone = computed(() => !!formZone.value?.vip6)
-const formIpvsBlocked = computed(() => formIpvs.value && formIpv6Zone.value)
-watch(formIpv6Zone, (v) => { if (v && !editing.value && form.value.mode === 'ipvs') form.value.mode = 'dnsdist' })
+const formMissingVip = computed(() => formIpvs.value && !!form.value.zone_id && !formZone.value?.vip && !formZone.value?.vip6)
 const agentChoices = computed(() => {
   // Hosts in the chosen zone first, then the rest, so a mismatch is a visible choice.
   const z = form.value.zone_id
@@ -540,7 +536,8 @@ onMounted(load)
               </td>
               <td>
                 <strong>{{ b.server_name }}</strong>
-                <div class="muted mono">{{ addrKey(b.address, b.port) }}</div>
+                <div class="muted mono">{{ b.address ? addrKey(b.address, b.port) : '' }}</div>
+                <div v-if="b.address6" class="muted mono">{{ addrKey(b.address6, b.port) }}</div>
               </td>
               <td>
                 <div class="share-cell">
@@ -576,7 +573,8 @@ onMounted(load)
               </td>
               <td>
                 <strong>{{ b.server_name }}</strong>
-                <div class="muted mono">{{ addrKey(b.address, b.port) }}</div>
+                <div class="muted mono">{{ b.address ? addrKey(b.address, b.port) : '' }}</div>
+                <div v-if="b.address6" class="muted mono">{{ addrKey(b.address6, b.port) }}</div>
                 <div v-if="b.live?.health_failures" class="hint" style="color:var(--amber)">{{ b.live.health_failures }} health check failure(s)</div>
               </td>
               <td>
@@ -760,7 +758,7 @@ onMounted(load)
     <div class="form-row" style="margin-top:12px">
       <label>Mode</label>
       <select v-model="form.mode" :disabled="!!editing">
-        <option v-for="m in MODES" :key="m.value" :value="m.value" :disabled="m.value === 'ipvs' && formIpv6Zone">{{ m.label }} — {{ m.hint }}</option>
+        <option v-for="m in MODES" :key="m.value" :value="m.value">{{ m.label }} — {{ m.hint }}</option>
       </select>
       <div class="hint">
         <template v-if="formIpvs">
@@ -771,8 +769,11 @@ onMounted(load)
           The balancer forwards to every enabled AdGuard server in the zone. A host that also runs AdGuard keeps it as a backend on loopback.
         </template>
       </div>
-      <div v-if="formIpv6Zone" class="hint" style="margin-top:6px">This zone has an IPv6 VIP, which IPVS direct routing cannot carry, so only dnsdist is available. Clear the zone's IPv6 VIP to use IPVS.</div>
-      <div v-if="formMissingVip" class="alert alert-error" style="margin-top:10px">IPVS mode needs a VIP on the zone. Set one under <router-link to="/zones">Zones</router-link> first.</div>
+      <div v-if="formIpvs && formZone?.vip6" class="hint" style="margin-top:6px">
+        The IPv6 VIP gets its own IPVS service. Each AdGuard server needs a stable IPv6 address on the same network as the VIP;
+        the agent reports it, or set it under Servers → Edit → IPv6 address. A server without one only serves IPv4.
+      </div>
+      <div v-if="formMissingVip" class="alert alert-error" style="margin-top:10px">IPVS mode needs a VIP (IPv4 or IPv6) on the zone. Set one under <router-link to="/zones">Zones</router-link> first.</div>
     </div>
     <div class="form-row checkbox-row" style="margin-top:12px">
       <input type="checkbox" id="lb-enabled" v-model="form.enabled" />
@@ -891,7 +892,7 @@ onMounted(load)
     </div>
     <template #footer>
       <button class="btn" @click="showModal = false">Cancel</button>
-      <button class="btn btn-primary" :disabled="saving || !form.name || !form.zone_id || !form.agent_id || formMissingVip || formIpvsBlocked" @click="save">
+      <button class="btn btn-primary" :disabled="saving || !form.name || !form.zone_id || !form.agent_id || formMissingVip" @click="save">
         <span v-if="saving" class="spinner"></span><span>Save</span>
       </button>
     </template>

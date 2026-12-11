@@ -110,7 +110,7 @@ onMounted(load)
       <div class="form-row">
         <label>IPv6 virtual IP (CIDR)</label>
         <input v-model="form.vip6" placeholder="2001:db8::53/64" />
-        <div class="hint">Optional, with or without the IPv4 one. Runs as its own VRRP instance over IPv6 multicast and fails over together with the IPv4 VIP. dnsdist mode only.</div>
+        <div class="hint">Optional, with or without the IPv4 one. Runs as its own VRRP instance over IPv6 multicast and fails over together with the IPv4 VIP. Works with dnsdist and IPVS.</div>
       </div>
       <div class="form-row">
         <label>VRRP router id</label>

@@ -3,6 +3,8 @@ package sysinfo
 
 import (
 	"bufio"
+	"encoding/hex"
+	"net"
 	"os"
 	"runtime"
 	"strconv"
@@ -109,4 +111,80 @@ func Arch() string { return runtime.GOARCH }
 func HasSystemd() bool {
 	st, err := os.Stat("/run/systemd/system")
 	return err == nil && st.IsDir()
+}
+
+// IPv6Addrs lists the host's stable global IPv6 addresses on interfaces that
+// are up, so the control plane knows where this host can be reached over IPv6
+// (an IPVS director needs a fixed address for each real server). Privacy
+// (temporary), deprecated and tentative addresses are left out: they change or
+// are about to go away. The kernel's own table gives the flags; without it the
+// interface addresses are used as they are.
+func IPv6Addrs() []string {
+	if raw, err := os.ReadFile("/proc/net/if_inet6"); err == nil {
+		return parseIfInet6(string(raw))
+	}
+	return netIPv6Addrs()
+}
+
+// Flags from include/uapi/linux/if_addr.h.
+const (
+	ifaTemporary  = 0x01
+	ifaDADFailed  = 0x08
+	ifaDeprecated = 0x20
+	ifaTentative  = 0x40
+)
+
+// parseIfInet6 reads /proc/net/if_inet6, one address per line:
+//
+//	20010db8000000000000000000000011 02 40 00 80 eth0
+//
+// (address, ifindex, prefix length, scope, flags, interface).
+func parseIfInet6(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 6 || len(f[0]) != 32 || f[5] == "lo" {
+			continue
+		}
+		flags, err := strconv.ParseUint(f[4], 16, 32)
+		if err != nil || flags&(ifaTemporary|ifaDADFailed|ifaDeprecated|ifaTentative) != 0 {
+			continue
+		}
+		raw, err := hex.DecodeString(f[0])
+		if err != nil {
+			continue
+		}
+		ip := net.IP(raw)
+		if !ip.IsGlobalUnicast() {
+			continue
+		}
+		out = append(out, ip.String())
+	}
+	return out
+}
+
+// netIPv6Addrs is the fallback when /proc is not available.
+func netIPv6Addrs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, i := range ifaces {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := i.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok || n.IP.To4() != nil || !n.IP.IsGlobalUnicast() {
+				continue
+			}
+			out = append(out, n.IP.String())
+		}
+	}
+	return out
 }

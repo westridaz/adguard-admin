@@ -100,6 +100,7 @@ def create_server(payload: ServerCreate, _: RequireEditor, session: SessionDep):
         install_method=payload.install_method,
         dns_port=payload.dns_port,
         expose_web_ui=payload.expose_web_ui,
+        address6=payload.address6,
     )
     session.add(server)
     session.commit()

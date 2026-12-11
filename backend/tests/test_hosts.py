@@ -236,12 +236,53 @@ def test_keepalived_spec_carries_the_ipv6_vip(session, zone):
     assert hosts.keepalived_spec(lb, zone, agent, []) is None
 
 
-def test_keepalived_spec_leaves_vip6_out_of_ipvs_mode(session, zone):
+def test_keepalived_spec_carries_both_vips_in_ipvs_mode(session, zone):
     zone.vip, zone.vip6 = "10.0.0.53/24", "2001:db8::53/64"
     agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    agent.info = {"ipv6_addresses": ["fe80::1", "2001:db8::11", "2001:db8::53", "2001:db8:ffff::5"]}
+    session.add(agent)
+    make_server(session, "dns-a", zone, agent)
     lb = make_lb(session, "lb-a", zone, agent, mode=LbMode.ipvs)
-    spec = hosts.keepalived_spec(lb, zone, agent, [])
-    assert "vip6" not in spec and spec["ipvs"]["vip"] == "10.0.0.53"
+    backends = hosts.desired_backends(session, lb)
+    spec = hosts.keepalived_spec(lb, zone, agent, [], backends)
+    assert spec["vip6"] == "2001:db8::53/64"
+    assert spec["ipvs"]["vip"] == "10.0.0.53" and spec["ipvs"]["vip6"] == "2001:db8::53"
+    # The address inside the VIP's network wins; link-local, the VIP itself and
+    # an address on another network are never chosen.
+    assert spec["ipvs"]["backends"] == [
+        {"name": backends[0].name, "address": "10.0.0.11", "port": 53, "weight": 1, "address6": "2001:db8::11"}
+    ]
+    assert hosts.ipvs_backend_spec(zone, enabled=True) == {"enabled": True, "vip": "10.0.0.53", "vip6": "2001:db8::53"}
+
+
+def test_ipv4_only_ipvs_specs_are_unchanged(session, zone):
+    # No IPv6 keys leak into an IPv4-only zone, so its spec hash does not move.
+    zone.vip = "10.0.0.53/24"
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    make_server(session, "dns-a", zone, agent)
+    lb = make_lb(session, "lb-a", zone, agent, mode=LbMode.ipvs)
+    spec = hosts.keepalived_spec(lb, zone, agent, [], hosts.desired_backends(session, lb))
+    assert "vip6" not in spec and "vip6" not in spec["ipvs"]
+    assert all("address6" not in b for b in spec["ipvs"]["backends"])
+    assert hosts.ipvs_backend_spec(zone, enabled=True) == {"enabled": True, "vip": "10.0.0.53"}
+
+
+def test_ipvs_backend_address6_override_and_missing(session, zone):
+    zone.vip6 = "2001:db8::53/64"
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    s = make_server(session, "dns-a", zone, agent)
+    # Nothing reported and nothing set: the backend is IPv4-only (no IPv6 member).
+    assert hosts.backend_address6(s, agent, zone) == ""
+    s.address6 = "2001:db8::99"
+    assert hosts.backend_address6(s, agent, zone) == "2001:db8::99"
+    # A zone with only an IPv6 VIP and a backend without any IPv6 address has no
+    # usable backend at all; it is left out rather than emitted empty.
+    s.address6 = None
+    session.add(s)
+    session.commit()
+    lb = make_lb(session, "lb-a", zone, agent, mode=LbMode.ipvs)
+    agent.address = ""
+    assert hosts.desired_backends(session, lb) == []
 
 
 def test_dnsdist_listens_on_ipv6_when_the_zone_has_an_ipv6_vip(session, zone):

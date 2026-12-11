@@ -87,7 +87,6 @@ func TestDecodeIPv6Rejects(t *testing.T) {
 		"vip6 loopback":     `{"vip":"10.0.0.53/24","vip6":"::1/128",` + base + `}`,
 		"vip6 multicast":    `{"vip":"10.0.0.53/24","vip6":"ff02::12/64",` + base + `}`,
 		"no vip at all":     `{` + base + `}`,
-		"ipvs with vip6":    `{"vip":"10.0.0.53/24","vip6":"2001:db8::53/64",` + base + `,"ipvs":{"vip":"10.0.0.53"}}`,
 		"ipvs without ipv4": `{"vip6":"2001:db8::53/64",` + base + `,"ipvs":{"vip":"10.0.0.53"}}`,
 	} {
 		if _, err := r.Decode([]byte(raw)); err == nil {

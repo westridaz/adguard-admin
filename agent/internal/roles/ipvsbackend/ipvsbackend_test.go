@@ -137,3 +137,74 @@ func TestStatusRechecksHost(t *testing.T) {
 		t.Fatal("missing VIP not detected")
 	}
 }
+
+func TestDecodeIPv6AndFamilies(t *testing.T) {
+	r := New(services.Host{R: &execx.Fake{}})
+	for _, bad := range []string{
+		`{"vip6":"10.0.0.53"}`, `{"vip":"2001:db8::53"}`, `{"vip6":"::1"}`, `{"vip6":"2001:db8::53/64"}`, `{"vip6":"ff02::1"}`,
+	} {
+		if _, err := r.Decode([]byte(bad)); err == nil {
+			t.Errorf("%s: expected rejection", bad)
+		}
+	}
+	got, err := r.Decode([]byte(`{"vip":"10.0.0.53","vip6":"2001:DB8::53"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.(*Spec)
+	if s.VIP != "10.0.0.53" || s.VIP6 != "2001:db8::53" {
+		t.Fatalf("spec %+v", s)
+	}
+	// An IPv6-only zone is a valid backend spec.
+	if _, err := r.Decode([]byte(`{"vip6":"2001:db8::53"}`)); err != nil {
+		t.Fatalf("v6-only: %v", err)
+	}
+}
+
+func TestConvergeAddsIPv6VIPWithoutDAD(t *testing.T) {
+	r, fake := newRole(t, loWithout)
+	spec, err := r.Decode([]byte(`{"vip":"10.0.0.53","vip6":"2001:db8::53"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Converge(context.Background(), spec, "", func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	calls := joined(fake)
+	for _, want := range []string{
+		"ip addr add 10.0.0.53/32 dev lo",
+		"ip addr add 2001:db8::53/128 dev lo nodad",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("missing %q in\n%s", want, calls)
+		}
+	}
+	if strings.Contains(calls, "10.0.0.53/32 dev lo nodad") {
+		t.Error("nodad belongs to IPv6 only")
+	}
+}
+
+func TestConvergeSkipsVIPsAlreadyOnLoopback(t *testing.T) {
+	lo := loWith + "1: lo    inet6 2001:db8::53/128 scope global nodad \\       valid_lft forever preferred_lft forever\n"
+	r, fake := newRole(t, lo)
+	spec, _ := r.Decode([]byte(`{"vip":"10.0.0.53","vip6":"2001:db8::53"}`))
+	if _, err := r.Converge(context.Background(), spec, "", func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(joined(fake), "addr add") {
+		t.Errorf("re-added an address that is already on lo:\n%s", joined(fake))
+	}
+}
+
+func TestDisableRemovesBothVIPs(t *testing.T) {
+	lo := loWith + "1: lo    inet6 2001:db8::53/128 scope global nodad \\       valid_lft forever preferred_lft forever\n"
+	r, fake := newRole(t, lo)
+	spec, _ := r.Decode([]byte(`{"enabled":false,"vip":"10.0.0.53","vip6":"2001:db8::53"}`))
+	if _, err := r.Converge(context.Background(), spec, "", func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	calls := joined(fake)
+	if !strings.Contains(calls, "ip addr del 10.0.0.53/32 dev lo") || !strings.Contains(calls, "ip addr del 2001:db8::53/128 dev lo") {
+		t.Errorf("both VIPs should be removed:\n%s", calls)
+	}
+}

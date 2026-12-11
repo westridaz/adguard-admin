@@ -62,7 +62,7 @@ def to_read(session, lb: LoadBalancer) -> LoadBalancerRead:
     for t in desired_backends(session, lb):
         entry = live.get(t.name)
         backends.append(LbBackendRead(
-            server_id=t.server_id, server_name=t.server_name, address=t.address, port=t.port,
+            server_id=t.server_id, server_name=t.server_name, address=t.address, address6=t.address6, port=t.port,
             enabled=t.enabled, weight=t.weight, order=t.order,
             live=LbBackendLive(
                 state=entry.get("state"), drained=bool(entry.get("drained")),
@@ -98,14 +98,9 @@ def _validate_refs(session, zone_id, agent_id, mode: LbMode, *, exclude_lb_id: i
 
 
 def validate_zone_mode(session, zone: Zone, mode: LbMode, *, exclude_lb_id: int | None = None) -> None:
-    """One mode per zone, and ipvs needs the zone VIP (it is the virtual service)."""
-    if mode == LbMode.ipvs and not zone.vip:
+    """One mode per zone, and ipvs needs a zone VIP of either family (it is the virtual service)."""
+    if mode == LbMode.ipvs and not (zone.vip or zone.vip6):
         raise HTTPException(status_code=400, detail="IPVS direct routing needs a VIP on the zone")
-    if mode == LbMode.ipvs and zone.vip6:
-        raise HTTPException(
-            status_code=400,
-            detail="IPVS direct routing does not support an IPv6 VIP; clear the zone's IPv6 VIP or use dnsdist mode",
-        )
     stmt = select(LoadBalancer).where(LoadBalancer.zone_id == zone.id, LoadBalancer.mode != mode)
     if exclude_lb_id is not None:
         stmt = stmt.where(LoadBalancer.id != exclude_lb_id)

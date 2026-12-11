@@ -6,7 +6,7 @@ from sqlmodel import func, select
 from ..deps import CurrentUser, RequireEditor, SessionDep
 from ..hosts import ensure_zone_vrrp
 from ..models import (
-    DNSRecord, ForwardZone, LbMode, LoadBalancer, ManagedClient, Server, SettingsProfile, Upstream, Zone,
+    DNSRecord, ForwardZone, LoadBalancer, ManagedClient, Server, SettingsProfile, Upstream, Zone,
 )
 from ..schemas import ZoneCreate, ZoneRead, ZoneUpdate
 
@@ -69,13 +69,6 @@ def update_zone(zone_id: int, payload: ZoneUpdate, _: RequireEditor, session: Se
     data = payload.model_dump(exclude_unset=True)
     if "slug" in data and data["slug"]:
         data["slug"] = slugify(data["slug"])
-    if data.get("vip6") and session.exec(
-        select(LoadBalancer).where(LoadBalancer.zone_id == zone.id, LoadBalancer.mode == LbMode.ipvs)
-    ).first():
-        raise HTTPException(
-            status_code=400,
-            detail="An IPv6 VIP is not supported in IPVS mode; this zone balances with IPVS direct routing",
-        )
     for key, value in data.items():
         setattr(zone, key, value)
     session.add(zone)

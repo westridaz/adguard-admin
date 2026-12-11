@@ -235,19 +235,45 @@ def test_zone_ipv6_vip_validation_and_vrrp_bootstrap(client, editor_headers, ses
     assert r.status_code == 200 and r.json()["vip6"] is None and r.json()["vip"] == "10.0.0.53/24"
 
 
-def test_ipv6_vip_is_refused_in_ipvs_mode(client, editor_headers, session, zone):
+def test_ipvs_mode_accepts_an_ipv6_vip(client, editor_headers, session, zone):
     agent = make_agent(session, "host-a", "10.0.0.11", zone)
     make_server(session, "dns-a", zone, agent)
     url = f"/api/zones/{zone.id}"
     client.patch(url, json={"vip": "10.0.0.53/24", "vip6": "2001:db8::53/64"}, headers=editor_headers)
     body = {"name": "lb-a", "zone_id": zone.id, "agent_id": agent.id, "mode": "ipvs"}
     r = client.post("/api/load-balancers", json=body, headers=editor_headers)
-    assert r.status_code == 400 and "IPv6" in r.json()["detail"]
-    # Dropping the IPv6 VIP lets IPVS through, and then the zone refuses it back.
-    client.patch(url, json={"vip6": None}, headers=editor_headers)
+    assert r.status_code == 201, r.text
+    # The IPv6 VIP can be removed and put back on an IPVS zone.
+    assert client.patch(url, json={"vip6": None}, headers=editor_headers).status_code == 200
+    assert client.patch(url, json={"vip6": "2001:db8::53/64"}, headers=editor_headers).status_code == 200
+
+
+def test_ipvs_mode_works_on_an_ipv6_only_zone(client, editor_headers, session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    make_server(session, "dns-a", zone, agent)
+    client.patch(f"/api/zones/{zone.id}", json={"vip6": "2001:db8::53/64"}, headers=editor_headers)
+    body = {"name": "lb-a", "zone_id": zone.id, "agent_id": agent.id, "mode": "ipvs"}
     assert client.post("/api/load-balancers", json=body, headers=editor_headers).status_code == 201
-    r = client.patch(url, json={"vip6": "2001:db8::53/64"}, headers=editor_headers)
-    assert r.status_code == 400 and "IPVS" in r.json()["detail"]
+
+
+def test_ipvs_mode_still_needs_some_vip(client, editor_headers, session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    make_server(session, "dns-a", zone, agent)
+    body = {"name": "lb-a", "zone_id": zone.id, "agent_id": agent.id, "mode": "ipvs"}
+    r = client.post("/api/load-balancers", json=body, headers=editor_headers)
+    assert r.status_code == 400 and "VIP" in r.json()["detail"]
+
+
+def test_server_address6_is_validated(client, editor_headers, session, zone):
+    agent = make_agent(session, "host-a", "10.0.0.11", zone)
+    s = make_server(session, "dns-a", zone, agent)
+    url = f"/api/servers/{s.id}"
+    for bad in ("10.0.0.5", "fe80::1", "::1", "nonsense", "2001:db8::1/64"):
+        assert client.patch(url, json={"address6": bad}, headers=editor_headers).status_code == 422, bad
+    r = client.patch(url, json={"address6": "2001:DB8::11"}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["address6"] == "2001:db8::11"
+    r = client.patch(url, json={"address6": ""}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["address6"] is None
 
 
 def test_load_balancer_read_carries_the_zone_ipv6_vip(client, editor_headers, viewer_headers, session, zone):

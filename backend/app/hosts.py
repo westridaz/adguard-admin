@@ -20,6 +20,7 @@ network I/O with no connection checked out, then writes back in another.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import urllib.parse
 from dataclasses import dataclass, field
@@ -192,10 +193,54 @@ class BackendTarget:
     enabled: bool = True
     weight: int = 1
     order: int = 1
+    address6: str = ""  # ipvs mode: the backend's IPv6 address, "" when it has none
+
+
+def zone_has_vip(zone: Zone | None) -> bool:
+    """Whether the zone has a VIP of either family."""
+    return bool(zone_vip_address(zone) or zone_vip6_address(zone))
 
 
 def ipvs_backend_spec(zone: Zone | None, *, enabled: bool) -> dict:
-    return {"enabled": bool(enabled and zone_vip_address(zone)), "vip": zone_vip_address(zone) or ""}
+    spec = {"enabled": bool(enabled and zone_has_vip(zone)), "vip": zone_vip_address(zone) or ""}
+    # Added only when set so IPv4-only zones keep their spec hash.
+    if zone_vip6_address(zone):
+        spec["vip6"] = zone_vip6_address(zone)
+    return spec
+
+
+def backend_address6(server: Server, agent: Agent | None, zone: Zone | None) -> str:
+    """The IPv6 address the director reaches this backend on, or "".
+
+    An address set on the server wins. Otherwise the agent's reported global
+    addresses are used: one inside the zone VIP's network first (the VIP is
+    on-link, so a direct-routing backend must share that segment), never the
+    VIP itself, which a VIP owner or a backend carries too.
+    """
+    explicit = (server.address6 or "").strip()
+    if explicit:
+        return explicit
+    reported = ((agent.info or {}).get("ipv6_addresses") or []) if agent else []
+    vip6 = zone_vip6_address(zone)
+    candidates = []
+    for raw in reported:
+        try:
+            ip = ipaddress.ip_address(str(raw))
+        except ValueError:
+            continue
+        if ip.version != 6 or ip.is_link_local or ip.is_loopback or ip.is_multicast or str(ip) == vip6:
+            continue
+        candidates.append(ip)
+    if zone is not None and zone.vip6:
+        try:
+            net = ipaddress.ip_interface(zone.vip6).network
+        except ValueError:
+            net = None
+        if net is not None:
+            for ip in candidates:
+                if ip in net:
+                    return str(ip)
+    return ""
 
 
 def desired_backends(session: Session, lb: LoadBalancer) -> list[BackendTarget]:
@@ -221,13 +266,16 @@ def desired_backends(session: Session, lb: LoadBalancer) -> list[BackendTarget]:
         .order_by(Server.name)
     ).all()
     out: list[BackendTarget] = []
+    zone = session.get(Zone, lb.zone_id)
     for s in servers:
+        address6 = ""
         if s.agent_id is not None:
             agent = session.get(Agent, s.agent_id)
             if agent is None:
                 continue
             if ipvs:
                 address, port = agent.address, 53
+                address6 = backend_address6(s, agent, zone) if zone_vip6_address(zone) else ""
             elif s.agent_id == lb.agent_id:
                 address, port = "127.0.0.1", settings.adguard_colocated_dns_port
             else:
@@ -240,12 +288,14 @@ def desired_backends(session: Session, lb: LoadBalancer) -> list[BackendTarget]:
         else:
             address = host_of_url(s.url) or ""
             port = 53 if ipvs else int(s.dns_port or 53)
-        if not address:
+            if ipvs and zone_vip6_address(zone):
+                address6 = backend_address6(s, None, zone)
+        if not address and not address6:
             continue
         o = overrides.get(s.id)
         out.append(BackendTarget(
             server_id=s.id, server_name=s.name, name=backend_name_for(s.name, s.id),
-            address=address, port=port,
+            address=address, port=port, address6=address6,
             enabled=o.enabled if o else True,
             weight=o.weight if o else 1,
             order=o.order if o else 1,
@@ -340,9 +390,8 @@ def keepalived_spec(
         "check_dns": "" if ipvs else "127.0.0.1:53",
     }
     # The IPv6 VIP runs as its own VRRP instance beside the IPv4 one. Left out
-    # of the spec when unset so existing zones keep their spec hash. IPVS direct
-    # routing stays IPv4-only (the API refuses the combination).
-    if zone.vip6 and not ipvs:
+    # of the spec when unset so existing zones keep their spec hash.
+    if zone.vip6:
         spec["vip6"] = zone.vip6
     if ipvs:
         spec["ipvs"] = {
@@ -352,8 +401,7 @@ def keepalived_spec(
             "protocols": ["udp", "tcp"],
             "algo": (lb.ipvs_algo or IpvsAlgo.wlc).value,
             "backends": [
-                {"name": b.name, "address": b.address, "port": int(b.port), "weight": int(b.weight)}
-                for b in (backends or []) if b.enabled
+                _ipvs_backend_entry(b) for b in (backends or []) if b.enabled
             ],
             "check": {
                 "interval_s": int(lb.hc_interval_s or 2),
@@ -361,7 +409,17 @@ def keepalived_spec(
                 "retry": int(lb.hc_max_failures or 2),
             },
         }
+        if zone.vip6:
+            spec["ipvs"]["vip6"] = zone_vip6_address(zone)
     return spec
+
+
+def _ipvs_backend_entry(b: BackendTarget) -> dict:
+    """One real server; address6 is left out when unset so IPv4 specs keep their hash."""
+    entry = {"name": b.name, "address": b.address, "port": int(b.port), "weight": int(b.weight)}
+    if b.address6:
+        entry["address6"] = b.address6
+    return entry
 
 
 DISABLED_DNSDIST = {"enabled": False, "backends": [], "listen": ["0.0.0.0:53"]}
@@ -417,7 +475,7 @@ def _agent_plan(session: Session, agent_id: int) -> AgentPlan | None:
     colocated = zone_has_balancer_on_agent(session, agent.id)
     for s in session.exec(select(Server).where(Server.agent_id == agent.id)).all():
         zone = session.get(Zone, s.zone_id) if s.zone_id is not None else None
-        ipvs = zone_mode(session, s.zone_id) == LbMode.ipvs and bool(zone_vip_address(zone))
+        ipvs = zone_mode(session, s.zone_id) == LbMode.ipvs and zone_has_vip(zone)
         plan.adguard.append((
             s.id,
             adguard_spec(s, colocated=colocated, password=decrypt_secret(s.password_enc), ipvs=ipvs),

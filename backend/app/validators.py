@@ -166,6 +166,24 @@ def validate_vip6(value: str | None, *, field: str = "vip6") -> str | None:
     return validate_vip(value, field=field, family=6)
 
 
+def validate_address6(value: str | None, *, field: str = "address6") -> str | None:
+    """A backend's IPv6 address: a bare global or unique-local unicast literal; "" clears it."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        raise ValidationError(f"{field} must be an IPv6 address without a prefix") from None
+    if ip.version != 6:
+        raise ValidationError(f"{field} must be an IPv6 address, not IPv4")
+    if ip.is_link_local or ip.is_loopback or ip.is_multicast or ip.is_unspecified:
+        raise ValidationError(f"{field} must be a global or unique-local address")
+    return str(ip)
+
+
 def validate_router_id(value: int | None, *, field: str = "vrrp_router_id") -> int | None:
     if value is None:
         return None

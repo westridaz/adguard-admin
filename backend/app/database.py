@@ -69,6 +69,7 @@ _ADDED_COLUMNS = {
         "update_error": "TEXT",
         "agent_id": "INTEGER",
         "dns_port": "INTEGER DEFAULT 53",
+        "address6": "TEXT",
         "expose_web_ui": "BOOLEAN DEFAULT 0",
         "agent_state": "JSON",
         "lb_state": "JSON",

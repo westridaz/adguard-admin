@@ -168,14 +168,13 @@ instances with the same router id and priority and puts them in a
 `vrrp_sync_group`: one balancer holds both addresses, and a failure of either
 moves both.
 
-- **dnsdist mode only.** IPVS direct routing needs ARP suppression on the
-  backends and Linux has no IPv6 equivalent of `arp_ignore`, so the API refuses
-  an IPv6 VIP on a zone that balances with IPVS.
+- **Both modes work with an IPv6 VIP.** See [IPVS and IPv6](#ipvs-and-ipv6) for
+  what direct routing needs on the backends.
 - **The IPv6 instance uses multicast VRRP** (`ff02::12`, from the interface's
   link-local address) with no authentication: VRRPv3 dropped it. The balancers
   must share a Layer 2 segment that passes IPv6 multicast (MLD snooping
   switches included). The IPv4 instance keeps its unicast peers and password.
-- **Backends stay IPv4.** dnsdist answers IPv6 clients on the IPv6 VIP and
+- **dnsdist backends stay IPv4.** dnsdist answers IPv6 clients on the IPv6 VIP and
   proxies to the zone's AdGuard servers over their existing addresses, so
   AdGuard hosts need no IPv6 address. AdGuard then sees the balancer's address as
   the client, as it already does in dnsdist mode.
@@ -185,6 +184,37 @@ moves both.
 - The host needs IPv6 enabled on the VIP interface; the agent refuses to
   converge when `net.ipv6.conf.<iface>.disable_ipv6` is 1.
 - The VIP must be a global or unique-local address, not link-local.
+
+### IPVS and IPv6
+
+With an IPv6 VIP, IPVS gets a second virtual service next to the IPv4 one, in
+the same keepalived config and behind the same failover. Direct routing hands
+the client's packet to a backend unchanged, so the backend must hold the VIP.
+Differences from IPv4:
+
+- **Each AdGuard server needs a stable IPv6 address** on the VIP's network (the
+  director reaches it by MAC, so it must be on the same segment). The agent
+  reports its global addresses; the control plane picks the one inside the VIP's
+  prefix and ignores link-local, privacy (temporary) and the VIP itself. Set
+  **Servers → Edit → IPv6 address** when the wrong one is picked. A server with
+  no IPv6 address stays in the IPv4 service only, and an IPv6-only zone needs one
+  on every server.
+- **No ARP-style suppression is needed.** The backend adds the IPv6 VIP to `lo`
+  as a `/128` with `nodad`. Linux answers a neighbor solicitation only for an
+  address on the interface it arrived on, so the VIP on `lo` is not advertised on
+  the wire. IPv4 still gets its `arp_ignore` / `arp_announce` sysctls.
+- **AdGuard must listen on IPv6.** Its default `0.0.0.0` bind also accepts IPv6 on
+  Linux. Check with `ss -lunp | grep ':53 '` on a backend: you should see a
+  wildcard listener (`*:53` or `[::]:53`).
+- A zone with only an IPv6 VIP is allowed; the balancer then renders no IPv4
+  instance or service.
+- Health checks, drain and weights apply per backend to both services: draining a
+  backend sets its weight to 0 in the IPv4 and the IPv6 service.
+
+If IPv6 clients time out while IPv4 works, check on a backend that
+`ip -6 addr show dev lo` lists the VIP, that the server's IPv6 address is the one
+shown on the load balancer's detail page, and (on the director)
+`ipvsadm -Ln` lists a `[VIP6]:53` service with real servers.
 
 ## Requirements and ports
 
