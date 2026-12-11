@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from './stores/auth'
 
 import Login from './views/Login.vue'
+import ListDomains from './views/ListDomains.vue'
 import Dashboard from './views/Dashboard.vue'
 import Traffic from './views/Traffic.vue'
 import Zones from './views/Zones.vue'
@@ -34,6 +35,7 @@ const routes = [
   { path: '/lists', redirect: '/lists/blocklists' },
   { path: '/lists/blocklists', name: 'lists-blocklists', component: Lists, props: { kind: 'blocklist' } },
   { path: '/lists/allowlists', name: 'lists-allowlists', component: Lists, props: { kind: 'allowlist' } },
+  { path: '/lists/domains', name: 'lists-domains', component: ListDomains },
   { path: '/lists/sources', name: 'lists-sources', component: ListSources },
   { path: '/settings', name: 'settings', component: ServerSettings },
   { path: '/clients', name: 'clients', component: Clients },

@@ -362,3 +362,27 @@ def test_default_lists_come_first(client, editor_headers, session):
     session.commit()
     names = [x["name"] for x in client.get("/api/lists?kind=blocklist", headers=editor_headers).json()]
     assert names == ["Zeta default", "Aardvark"]
+
+
+def test_domain_lookup_browse_export(client, editor_headers, seeded):
+    from app.lists import store
+    srcs = {s["name"]: s for s in client.get("/api/lists/sources", headers=editor_headers).json()}
+    first = next(iter(srcs.values()))
+    store.write(first["key"] if "key" in first else _key_of(client, editor_headers, first["id"]), ["example.com", "other.org"])
+    r = client.get("/api/lists/domains/lookup", params={"q": "https://www.Example.com/path"}, headers=editor_headers).json()
+    assert r["domain"] == "www.example.com"
+    assert [x["match"] for x in r["sources"]] == ["parent"] and r["sources"][0]["matched"] == "example.com"
+    assert client.get("/api/lists/domains/lookup", params={"q": "nothing.invalid.test"}, headers=editor_headers).json()["sources"] == []
+    b = client.get("/api/lists/domains/browse", params={"source_id": first["id"], "q": "other"}, headers=editor_headers).json()
+    assert b["total"] == 1 and b["domains"] == ["other.org"]
+    csv_text = client.get("/api/lists/domains/export", params={"source_id": first["id"]}, headers=editor_headers).text
+    assert csv_text.splitlines()[0] == "domain,source" and "example.com" in csv_text
+    assert client.get("/api/lists/domains/lookup", params={"q": "not a domain!"}, headers=editor_headers).status_code == 400
+
+
+def _key_of(client, headers, source_id):
+    from sqlmodel import Session
+    from app.database import engine
+    from app.models import ListSource
+    with Session(engine) as s:
+        return s.get(ListSource, source_id).key

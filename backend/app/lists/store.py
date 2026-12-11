@@ -106,3 +106,17 @@ def delete(key: str) -> None:
         _file(key).unlink()
     except FileNotFoundError:
         pass
+
+
+def contains(key: str, candidates: Iterable[str]) -> set[str]:
+    """Which of `candidates` are in the source. A plain substring search over the
+    file (one domain per line), which is far quicker than parsing it."""
+    wanted = [c for c in candidates if c]
+    if not wanted:
+        return set()
+    try:
+        data = _file(key).read_bytes()
+    except FileNotFoundError:
+        return set()
+    data = b"\n" + data
+    return {c for c in wanted if b"\n" + c.encode("ascii", "replace") + b"\n" in data}

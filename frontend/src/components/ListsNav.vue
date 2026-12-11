@@ -3,6 +3,7 @@ const pages = [
   { to: '/lists/blocklists', label: 'Blocklists' },
   { to: '/lists/allowlists', label: 'Allowlists' },
   { to: '/lists/sources', label: 'Sources' },
+  { to: '/lists/domains', label: 'Domains' },
 ]
 </script>
 

@@ -24,6 +24,7 @@ from .routers import (
     filters,
     forward_zones,
     ha_compat,
+    list_domains as list_domains_router,
     lists as lists_router,
     loadbalancers,
     managed_clients,
@@ -271,6 +272,7 @@ app.include_router(metrics.prom_router)
 app.include_router(upstreams.router)
 app.include_router(forward_zones.router)
 app.include_router(filters.router)
+app.include_router(list_domains_router.router)
 app.include_router(lists_router.router)
 app.include_router(lists_router.public_router)
 app.include_router(blocked_services.router)

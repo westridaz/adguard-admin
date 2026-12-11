@@ -156,6 +156,10 @@ class AdGuardClient:
     async def status(self) -> dict:
         return (await self._request("GET", "/control/status")).json()
 
+    async def check_host(self, name: str) -> dict:
+        """GET /control/filtering/check_host: is this name filtered, and by which rule."""
+        return (await self._request("GET", "/control/filtering/check_host", params={"name": name})).json()
+
     async def stats(self) -> dict:
         """GET /control/stats — query counts, blocked counts, top lists, timings."""
         return (await self._request("GET", "/control/stats")).json()
