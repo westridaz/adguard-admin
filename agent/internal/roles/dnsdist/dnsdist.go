@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -523,6 +524,7 @@ func (r *Role) convergeBare(ctx context.Context, s *Spec, hash, lua string, prev
 	if err := config.WriteFileAtomic(bareConfPath, []byte(lua), 0o640); err != nil {
 		return "", err
 	}
+	shareWithServiceGroup(bareConfPath)
 	if _, _, err := r.Host.R.Run(ctx, "dnsdist", "--check-config", "-C", bareConfPath); err != nil {
 		return "", fmt.Errorf("dnsdist rejected the configuration: %w", err)
 	}
@@ -536,6 +538,26 @@ func (r *Role) convergeBare(ctx context.Context, s *Spec, hash, lua string, prev
 		}
 	}
 	return r.waitAPI(ctx)
+}
+
+// shareWithServiceGroup makes the config readable by the user the distro unit
+// runs dnsdist as. The Debian and Ubuntu package starts it as _dnsdist (older
+// releases: dnsdist) and checks the file as that user in ExecStartPre, so a
+// root:root 0640 file makes the service fail with "Unable to read
+// configuration file". Best effort: without such a group nothing changes.
+func shareWithServiceGroup(path string) {
+	for _, name := range []string{"_dnsdist", "dnsdist"} {
+		g, err := user.LookupGroup(name)
+		if err != nil {
+			continue
+		}
+		gid, err := strconv.Atoi(g.Gid)
+		if err != nil {
+			continue
+		}
+		_ = os.Chown(path, 0, gid)
+		return
+	}
 }
 
 // waitAPI waits for the local REST API and returns the dnsdist version.
