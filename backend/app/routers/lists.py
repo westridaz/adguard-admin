@@ -11,7 +11,7 @@ import re
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlmodel import Session, select
+from sqlmodel import func, Session, select
 
 from ..database import engine as db_engine
 from ..deps import CurrentUser, RequireEditor, SessionDep
@@ -37,12 +37,13 @@ def _bad(exc: ValidationError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def _slug_for(session: Session, name: str, wanted: str | None = None) -> str:
+def _slug_for(session: Session, name: str, wanted: str | None = None, own_id: int | None = None) -> str:
     if wanted:
         slug = wanted.strip().lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?", slug):
             raise HTTPException(status_code=400, detail="the address name may use letters, digits and hyphens only")
-        if session.exec(select(DomainList).where(DomainList.slug == slug)).first():
+        other = session.exec(select(DomainList).where(DomainList.slug == slug)).first()
+        if other is not None and other.id != own_id:
             raise HTTPException(status_code=409, detail=f"a list at /lists/{slug}.txt already exists")
         return slug
     base = _SLUG_RE.sub("-", name.lower()).strip("-")[:48] or "list"
@@ -87,7 +88,7 @@ def _count(session: Session, dl: DomainList) -> int:
 # --------------------------------------------------------------------------- #
 @router.get("", response_model=list[DomainListRead])
 def list_lists(_: CurrentUser, session: SessionDep, kind: FilterKind | None = Query(default=None)):
-    stmt = select(DomainList).order_by(DomainList.id)
+    stmt = select(DomainList).order_by(func.lower(DomainList.name), DomainList.id)
     if kind is not None:
         stmt = stmt.where(DomainList.kind == kind)
     return [_read(session, d, True) for d in session.exec(stmt).all()]
@@ -141,6 +142,8 @@ def update_list(list_id: int, payload: DomainListUpdate, _: RequireEditor, sessi
             dl.name = validate_display_name(data["name"])
         except ValidationError as exc:
             raise _bad(exc)
+    if "slug" in data and (data["slug"] or "").strip():
+        dl.slug = _slug_for(session, dl.name, data["slug"], own_id=dl.id)
     if "description" in data:
         dl.description = (data["description"] or "").strip()[:300]
     if "source_ids" in data:
@@ -180,7 +183,7 @@ def _source_role(fmt: str) -> FilterKind:
 
 @router.get("/sources", response_model=list[ListSourceRead])
 def list_sources(_: CurrentUser, session: SessionDep):
-    return session.exec(select(ListSource).order_by(ListSource.id)).all()
+    return session.exec(select(ListSource).order_by(func.lower(ListSource.name), ListSource.id)).all()
 
 
 @router.post("/sources", response_model=ListSourceRead, status_code=status.HTTP_201_CREATED)

@@ -962,6 +962,7 @@ class DomainListCreate(BaseModel):
 
 class DomainListUpdate(BaseModel):
     name: Optional[str] = None
+    slug: Optional[str] = None
     description: Optional[str] = None
     source_ids: Optional[list[int]] = None
     include_local: Optional[bool] = None

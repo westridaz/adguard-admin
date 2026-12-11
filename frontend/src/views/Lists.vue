@@ -57,7 +57,7 @@ function open(l) {
   copied.value = false
   formError.value = ''
   form.value = l
-    ? { name: l.name, slug: '', description: l.description, source_ids: [...l.source_ids], include_local: l.include_local,
+    ? { name: l.name, slug: l.slug, description: l.description, source_ids: [...l.source_ids], include_local: l.include_local,
         where: where(l), zone_ids: [...(l.zone_ids || [])], server_id: l.server_id }
     : { name: '', slug: '', description: '', source_ids: [], include_local: isAllow.value, where: 'off', zone_ids: [], server_id: null }
   show.value = true
@@ -84,7 +84,11 @@ async function save() {
   if (form.value.where === 'server' && !form.value.server_id) { formError.value = 'Pick a server.'; return }
   saving.value = true
   try {
-    if (editing.value) await api.patch(`/lists/${editing.value.id}`, body())
+    if (editing.value) {
+      const b = body()
+      if (form.value.slug.trim() && form.value.slug.trim() !== editing.value.slug) b.slug = form.value.slug.trim()
+      await api.patch(`/lists/${editing.value.id}`, b)
+    }
     else await api.post('/lists', { ...body(), kind: props.kind, slug: form.value.slug.trim() || null })
     show.value = false
     await load()
@@ -210,9 +214,11 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
     <div v-if="formError" class="alert alert-error">{{ formError }}</div>
     <div class="form-row"><label>Name</label><input v-model="form.name" :disabled="!auth.isEditor" /></div>
     <div class="form-row"><label>Description</label><input v-model="form.description" placeholder="Optional" :disabled="!auth.isEditor" /></div>
-    <div v-if="!editing" class="form-row"><label>Address name (optional)</label>
-      <input v-model="form.slug" placeholder="made from the name" class="mono" />
-      <div class="hint">The list is served at /lists/&lt;this&gt;.txt. Use the old name, for example fraude-all, to keep an address your servers already use.</div></div>
+    <div class="form-row"><label>{{ editing ? 'Address name' : 'Address name (optional)' }}</label>
+      <input v-model="form.slug" :placeholder="editing ? '' : 'made from the name'" class="mono" :disabled="!auth.isEditor" />
+      <div class="hint">The list is served at /lists/&lt;this&gt;.txt. Left empty, it is made from the name.
+        <template v-if="editing">If you change it, servers get the new address on the next sync and the old address stops working.</template>
+        <template v-else>Use the old name, for example fraude-all, to keep an address your servers already use.</template></div></div>
 
     <div class="form-row">
       <label>Where it applies</label>

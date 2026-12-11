@@ -333,3 +333,18 @@ def test_list_counts_are_exact_and_follow_the_sources(client, seeded, session, e
     session.commit()
     rows = {d["slug"]: d for d in client.get("/api/lists", headers=editor_headers).json()}
     assert rows["fraude-nl"]["domains"] == 4            # a, b + y, z
+
+
+def test_slug_can_be_changed_and_lists_sorted(client, editor_headers):
+    mk = lambda n: client.post("/api/lists", json={"name": n, "kind": "blocklist"}, headers=editor_headers).json()  # noqa: E731
+    b, a = mk("beta"), mk("Alpha")
+    assert [x["name"] for x in client.get("/api/lists?kind=blocklist", headers=editor_headers).json()] == ["Alpha", "beta"]
+    r = client.patch(f"/api/lists/{b['id']}", json={"slug": "bèta"}, headers=editor_headers)
+    assert r.status_code == 400
+    r = client.patch(f"/api/lists/{b['id']}", json={"slug": a["slug"]}, headers=editor_headers)
+    assert r.status_code == 409
+    r = client.patch(f"/api/lists/{b['id']}", json={"slug": "fixed-name"}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["url"].endswith("/lists/fixed-name.txt")
+    assert client.get("/lists/fixed-name.txt").status_code == 200
+    # saving a list with its own address again is fine
+    assert client.patch(f"/api/lists/{b['id']}", json={"slug": "fixed-name"}, headers=editor_headers).status_code == 200
