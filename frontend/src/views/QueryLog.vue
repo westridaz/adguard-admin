@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import api from '../api'
 
 const entries = ref([])
@@ -88,8 +88,11 @@ async function loadFilters() {
   servers.value = s.data
 }
 
-async function load() {
-  loading.value = true
+let inFlight = false
+async function load(silent = false) {
+  if (silent === true && inFlight) return
+  inFlight = true
+  if (silent !== true) loading.value = true
   try {
     const params = { response_status: status.value, limit: limit.value }
     if (filterZone.value) params.zone_id = Number(filterZone.value)
@@ -98,10 +101,27 @@ async function load() {
     const { data } = await api.get('/querylog', { params })
     entries.value = data.entries
     meta.value = { servers_queried: data.servers_queried, total_fetched: data.total_fetched }
+  } catch (e) {
+    if (silent !== true) throw e // a background refresh just tries again
   } finally {
+    inFlight = false
     loading.value = false
   }
 }
+
+// Live mode: re-read the servers' own query logs every few seconds, without
+// the spinner, and only while the tab is visible.
+const live = ref((() => { try { return localStorage.getItem('querylog-live') !== '0' } catch { return true } })())
+let liveTimer = null
+function setLiveTimer() {
+  clearInterval(liveTimer)
+  liveTimer = live.value ? setInterval(() => { if (!document.hidden) load(true) }, 3000) : null
+}
+watch(live, (v) => {
+  try { localStorage.setItem('querylog-live', v ? '1' : '0') } catch { /* private mode */ }
+  setLiveTimer()
+})
+onUnmounted(() => clearInterval(liveTimer))
 
 watch(filterZone, () => { filterServer.value = '' })
 watch([filterZone, filterServer, status, limit], load)
@@ -116,13 +136,16 @@ function fmt(d) {
   return dt.toLocaleTimeString() + ' ' + dt.toLocaleDateString()
 }
 
-onMounted(async () => { await loadFilters(); await load() })
+onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
 </script>
 
 <template>
   <div class="topbar">
     <h1>Query Log</h1>
-    <button class="btn btn-primary" :disabled="loading" @click="load">
+    <label class="live-toggle" title="Re-read the query logs every 3 seconds">
+      <input type="checkbox" v-model="live" /> Live
+    </label>
+    <button class="btn btn-primary" :disabled="loading" @click="load()">
       <span v-if="loading" class="spinner"></span><span>Refresh</span>
     </button>
   </div>

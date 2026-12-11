@@ -708,3 +708,6 @@ a.stat-tile:hover { background: var(--hover); }
   .scope-row select { width: 100%; min-width: 0; }
 }
 .alert-info { background: var(--hover); color: var(--text); border: 1px solid var(--border); }
+
+.live-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted, var(--muted)); margin-right: 10px; cursor: pointer; }
+.live-toggle input { width: auto; margin: 0; }
