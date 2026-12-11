@@ -716,3 +716,24 @@ a.stat-tile:hover { background: var(--hover); }
 
 .live-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted, var(--muted)); margin-right: 10px; cursor: pointer; }
 .live-toggle input { width: auto; margin: 0; }
+
+/* Stacked rows: a table that turns each row into a compact card on phones */
+@media (max-width: 720px) {
+  .card:has(table.stack) { overflow-x: visible; border: 0; background: transparent; box-shadow: none; }
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; }
+  table.stack { min-width: 0 !important; }
+  table.stack thead { display: none; }
+  table.stack tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 14px;
+    margin-bottom: 12px; background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow);
+  }
+  table.stack td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  table.stack td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 2px;
+  }
+  table.stack td.c-host, table.stack td.c-agent, table.stack td.row-actions { grid-column: 1 / -1; }
+  table.stack td.c-host::before, table.stack td.c-status::before { display: none; }
+  table.stack td.row-actions { text-align: left; padding-top: 4px; }
+  table.stack tr:has(td[colspan]) { display: block; }
+}

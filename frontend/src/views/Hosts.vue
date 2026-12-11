@@ -214,21 +214,21 @@ onMounted(() => { load(); loadManifest() })
     <div v-if="msg" class="alert alert-success" @click="msg = ''">{{ msg }}</div>
     <div v-if="error" class="alert alert-error" @click="error = ''">{{ error }}</div>
     <div class="card">
-      <table>
+      <table class="stack">
         <thead><tr>
           <th>Status</th><th>Host</th><th>Zone</th><th>Roles</th><th>Agent</th>
           <th>Load</th><th>Memory</th><th>Disk</th><th>Certificate</th><th>Last seen</th><th></th>
         </tr></thead>
         <tbody>
           <tr v-for="a in sorted" :key="a.id">
-            <td><span class="badge" :class="a.status"><span class="dot"></span>{{ a.status }}</span></td>
-            <td>
+            <td class="c-status" data-label="Status"><span class="badge" :class="a.status"><span class="dot"></span>{{ a.status }}</span></td>
+            <td class="c-host" data-label="Host">
               <strong>{{ a.name }}</strong>
               <div class="muted mono">{{ a.address }}:{{ a.port }}<span v-if="a.hostname && a.hostname !== a.name"> · {{ a.hostname }}</span></div>
               <div v-if="a.last_error" class="hint" style="color:var(--red)">{{ a.last_error }}</div>
             </td>
-            <td><ZoneBadge :id="a.zone_id" :label="zoneName(a.zone_id)" /></td>
-            <td>
+            <td data-label="Zone"><ZoneBadge :id="a.zone_id" :label="zoneName(a.zone_id)" /></td>
+            <td data-label="Roles">
               <div class="badges">
                 <span v-for="r in (a.roles || [])" :key="r" class="badge" :class="'role-' + r"
                       :title="serviceState(a, r) ? (serviceState(a, r).running ? 'running' : 'not running') + (serviceState(a, r).version ? ' · ' + serviceState(a, r).version : '') : ''">
@@ -237,7 +237,7 @@ onMounted(() => { load(); loadManifest() })
                 <span v-if="!(a.roles || []).length" class="muted">—</span>
               </div>
             </td>
-            <td>
+            <td class="c-agent" data-label="Agent">
               <span class="mono">{{ a.version || '—' }}</span>
               <span v-if="a.update_available" class="badge drift" style="margin-left:6px"
                     :title="manifest && manifest.version ? `Update available: ${manifest.version}` : 'Update available'">update available</span>
@@ -245,30 +245,30 @@ onMounted(() => { load(); loadManifest() })
               <div v-if="a.update_error" class="hint" style="color:var(--red)">{{ a.update_error }}</div>
               <div v-else-if="a.update_attempted_at" class="hint">update attempted {{ fmt(a.update_attempted_at) }}</div>
             </td>
-            <td>
+            <td data-label="Load">
               <span v-if="load1(a) != null">{{ load1(a) }}</span>
               <span v-else class="muted">—</span>
             </td>
-            <td>
+            <td data-label="Memory">
               <template v-if="memPct(a) != null">
                 <span class="meter" :class="meterClass(memPct(a))"><span :style="{ width: memPct(a) + '%' }"></span></span>
                 <div class="hint">{{ memPct(a) }}% of {{ gb(a.health.mem.total_bytes) }}</div>
               </template>
               <span v-else class="muted">—</span>
             </td>
-            <td>
+            <td data-label="Disk">
               <template v-if="rootDisk(a)">
                 <span class="meter" :class="meterClass(diskPct(rootDisk(a)))"><span :style="{ width: diskPct(rootDisk(a)) + '%' }"></span></span>
                 <div class="hint">{{ gb(rootDisk(a).free_bytes) }} free on {{ rootDisk(a).path }}</div>
               </template>
               <span v-else class="muted">—</span>
             </td>
-            <td>
+            <td data-label="Certificate">
               <span v-if="certDays(a) != null" :class="certClass(a)">{{ certDays(a) < 0 ? 'expired' : certDays(a) + ' d' }}</span>
               <span v-else class="muted">—</span>
               <div class="hint">{{ fmt(a.cert_not_after) }}</div>
             </td>
-            <td class="muted">{{ fmt(a.last_seen) }}</td>
+            <td class="muted" data-label="Last seen">{{ fmt(a.last_seen) }}</td>
             <td class="row-actions">
               <button class="btn btn-sm" :disabled="busyId === a.id" @click="refresh(a)">
                 <span v-if="busyId === a.id" class="spinner" style="border-color:rgba(0,0,0,.2);border-top-color:var(--text)"></span>
