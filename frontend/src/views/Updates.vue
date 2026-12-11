@@ -1,4 +1,5 @@
 <script setup>
+import { copyText } from '../utils/clipboard'
 import { ref, computed, onMounted } from 'vue'
 import api from '../api'
 import { useAuth } from '../stores/auth'
@@ -112,7 +113,7 @@ async function toggleAuto(s) {
 
 async function copyCommand() {
   try {
-    await navigator.clipboard.writeText(data.value.docker_agent_command)
+    await copyText(data.value.docker_agent_command)
     copied.value = true
     setTimeout(() => (copied.value = false), 1500)
   } catch { /* clipboard blocked */ }

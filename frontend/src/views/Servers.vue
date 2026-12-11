@@ -1,4 +1,5 @@
 <script setup>
+import { copyText } from '../utils/clipboard'
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import api from '../api'
 import { syncActivity, serverActivity, onSyncSettled, refreshSyncStatus } from '../syncActivity'
@@ -267,7 +268,7 @@ async function openCreds(s) {
 
 async function copyCred(text, which) {
   try {
-    await navigator.clipboard.writeText(text)
+    await copyText(text)
     credsCopied.value = which
     setTimeout(() => (credsCopied.value = ''), 1500)
   } catch { /* clipboard blocked */ }

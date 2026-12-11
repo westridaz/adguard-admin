@@ -1,4 +1,5 @@
 <script setup>
+import { copyText } from '../utils/clipboard'
 import ListsNav from '../components/ListsNav.vue'
 // Blocklists / Allowlists: the lists this app builds from its sources, and
 // where each one applies (all servers, some zones, or one server).
@@ -26,6 +27,11 @@ const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || `#${id}`
 const serverName = (id) => servers.value.find((s) => s.id === id)?.name || '—'
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString())
 const sourcesOfKind = computed(() => sources.value.filter((s) => s.role === props.kind))
+const sourceQuery = ref('')
+const shownSources = computed(() => {
+  const q = sourceQuery.value.trim().toLowerCase()
+  return q ? sourcesOfKind.value.filter((s) => s.name.toLowerCase().includes(q)) : sourcesOfKind.value
+})
 const sourceById = (id) => sources.value.find((s) => s.id === id)
 
 async function load() {
@@ -54,6 +60,7 @@ const copied = ref(false)
 
 function open(l) {
   editing.value = l
+  sourceQuery.value = ''
   copied.value = false
   formError.value = ''
   form.value = l
@@ -105,10 +112,10 @@ async function toggle(l) {
 }
 const copiedId = ref(null)
 async function copyRow(l) {
-  try { await navigator.clipboard.writeText(l.url); copiedId.value = l.id; setTimeout(() => { copiedId.value = null }, 1500) } catch { /* clipboard blocked */ }
+  try { await copyText(l.url); copiedId.value = l.id; setTimeout(() => { copiedId.value = null }, 1500) } catch { /* clipboard blocked */ }
 }
 async function copyUrl(url) {
-  try { await navigator.clipboard.writeText(url); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* clipboard blocked */ }
+  try { await copyText(url); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* clipboard blocked */ }
 }
 
 // ---- own domains ----
@@ -242,12 +249,15 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
 
     <div class="form-row">
       <label>Built from</label>
+      <input v-if="sourcesOfKind.length > 5" v-model="sourceQuery" type="search" placeholder="Search sources" style="margin-bottom:8px" />
+      <div class="hint" style="margin:0 0 6px">{{ form.source_ids.length }} selected<template v-if="sourceQuery.trim()"> · showing {{ shownSources.length }} of {{ sourcesOfKind.length }}</template></div>
       <div class="source-pick">
-        <label v-for="s in sourcesOfKind" :key="s.id" class="zone-opt">
+        <label v-for="s in shownSources" :key="s.id" class="zone-opt">
           <input type="checkbox" :checked="form.source_ids.includes(s.id)" :disabled="!auth.isEditor" @change="toggleSource(s.id)" />
           <span class="source-name">{{ s.name }}</span>
           <span class="muted">{{ s.enabled ? `${num(s.domain_count)} domains` : 'off' }}</span>
         </label>
+        <div v-if="sourcesOfKind.length && !shownSources.length" class="hint" style="padding:6px">No source matches.</div>
         <div v-if="!sourcesOfKind.length" class="hint" style="padding:6px">No {{ noun }} sources yet. Add one on the Sources tab.</div>
       </div>
     </div>

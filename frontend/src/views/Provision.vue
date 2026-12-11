@@ -1,4 +1,5 @@
 <script setup>
+import { copyText } from '../utils/clipboard'
 import { ref, computed, onMounted } from 'vue'
 import api from '../api'
 import { syncActivity, refreshSyncStatus } from '../syncActivity'
@@ -64,7 +65,7 @@ async function create() {
 
 async function copy(text, id) {
   try {
-    await navigator.clipboard.writeText(text)
+    await copyText(text)
     copied.value = id
     setTimeout(() => (copied.value = ''), 1500)
   } catch { /* clipboard blocked */ }
