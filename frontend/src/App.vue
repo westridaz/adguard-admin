@@ -17,7 +17,7 @@ const navOpen = ref(false)
 // Close the mobile drawer on navigation.
 watch(() => route.fullPath, () => { navOpen.value = false })
 
-// Five sections in the menu. Each section's pages show as tabs above the page,
+// Six sections in the menu. Each section's pages show as tabs above the page,
 // so the sidebar stays short however many pages the app has.
 const sections = computed(() => [
   { id: 'overview', label: 'Overview', icon: 'dashboard', items: [
@@ -32,9 +32,6 @@ const sections = computed(() => [
     { to: '/hosts', label: 'Hosts' },
     { to: '/servers', label: 'Servers' },
     { to: '/load-balancers', label: 'Load Balancers' },
-    { to: '/lists/blocklists', label: 'Blocklists' },
-    { to: '/lists/allowlists', label: 'Allowlists' },
-    { to: '/lists/sources', label: 'Sources' },
   ] },
   { id: 'dns', label: 'DNS', icon: 'servers', items: [
     { to: '/records', label: 'Records' },
@@ -42,6 +39,11 @@ const sections = computed(() => [
     { to: '/filtering', label: 'Filtering' },
     { to: '/settings', label: 'Settings' },
     { to: '/clients', label: 'Clients' },
+  ] },
+  { id: 'lists', label: 'Lists', icon: 'lists', items: [
+    { to: '/lists/blocklists', label: 'Blocklists' },
+    { to: '/lists/allowlists', label: 'Allowlists' },
+    { to: '/lists/sources', label: 'Sources' },
   ] },
   { id: 'system', label: 'System', icon: 'settings', items: [
     { to: '/updates', label: 'Updates' },
