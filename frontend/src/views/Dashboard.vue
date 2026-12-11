@@ -8,6 +8,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import { syncActivity, onSyncSettled } from '../syncActivity'
+import Icon from '../components/Icon.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
 import SeriesChart from '../components/SeriesChart.vue'
 
@@ -121,33 +122,33 @@ function ago(d) {
 }
 const critical = computed(() => attention.value.filter((i) => i.severity === 'critical').length)
 const warnings = computed(() => attention.value.filter((i) => i.severity === 'warning').length)
-const statusKind = computed(() => (critical.value ? 'critical' : warnings.value ? 'warning' : 'ok'))
-const statusTitle = computed(() => {
-  if (critical.value) return `${critical.value} critical issue${critical.value === 1 ? '' : 's'}`
-  if (warnings.value) return `${warnings.value} warning${warnings.value === 1 ? '' : 's'}`
-  return 'All clear'
-})
-const statusSub = computed(() => (attention.value.length
-  ? 'Details below'
-  : `${stats.value?.servers_online ?? 0} of ${stats.value?.servers ?? 0} servers reporting`))
-const tileTone = (t) => (!t.of ? 'idle' : t.value === t.of ? 'ok' : 'bad')
+const tileTone = (t) => (t.of == null ? '' : !t.of ? 'idle' : t.value === t.of ? '' : 'bad')
 const tiles = computed(() => {
   const s = stats.value || {}
+  const f = overview.value?.fleet
   const list = [
-    { label: 'Servers online', value: s.servers_online ?? 0, of: s.servers ?? 0, link: '/servers' },
-    { label: 'Servers in sync', value: s.servers_in_sync ?? 0, of: s.servers ?? 0, link: '/servers' },
+    { label: 'Servers online', value: s.servers_online ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'servers' },
+    { label: 'Servers in sync', value: s.servers_in_sync ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'check' },
   ]
-  if (s.agents != null) list.push({ label: 'Hosts online', value: s.agents_online ?? 0, of: s.agents, link: '/hosts' })
-  if (s.load_balancers != null) list.push({ label: 'Balancers in sync', value: s.load_balancers_in_sync ?? 0, of: s.load_balancers, link: '/load-balancers' })
+  if (s.agents != null) list.push({ label: 'Hosts online', value: s.agents_online ?? 0, of: s.agents, link: '/hosts', icon: 'hosts' })
+  if (s.load_balancers != null) list.push({ label: 'Balancers in sync', value: s.load_balancers_in_sync ?? 0, of: s.load_balancers, link: '/load-balancers', icon: 'balancers' })
+  list.push({ label: 'Queries/s now', value: f?.qps == null ? '—' : fixed(f.qps), link: '/traffic', icon: 'traffic' })
+  list.push({ label: 'Blocked, last 24 h', value: f ? f.blocked_pct + '%' : '—', link: '/traffic', icon: 'filtering' })
   return list
 })
+const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))
 </script>
 
 <template>
   <div class="topbar">
-    <h1>Dashboard</h1>
+    <div>
+      <h1>Overview</h1>
+      <div class="subtitle">
+        <template v-if="updatedAt">Updated {{ updatedAt }}</template>
+        <template v-if="stats?.last_sync"> · last sync <span :title="fmt(stats.last_sync)">{{ ago(stats.last_sync) }}</span></template>
+      </div>
+    </div>
     <div class="flex" style="gap:10px;align-items:center">
-      <span v-if="stats" class="muted" :title="fmt(stats.last_sync)">Last sync {{ ago(stats.last_sync) }}</span>
       <button v-if="auth.isEditor" class="btn btn-primary" :disabled="syncing" @click="syncNow">
         <span v-if="syncing" class="spinner"></span>
         <span>Sync now</span>
@@ -157,29 +158,12 @@ const tiles = computed(() => {
   <div class="content dash" v-if="stats">
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
 
-    <!-- Fleet health: one strip, problems first -->
-    <section class="card health" aria-label="Fleet health">
-      <div class="health-status" :class="statusKind">
-        <span class="status-dot" aria-hidden="true"></span>
-        <div>
-          <div class="health-title">{{ statusTitle }}</div>
-          <div class="health-sub">{{ statusSub }}</div>
-        </div>
-      </div>
-      <div class="health-metrics">
-        <router-link v-for="t in tiles" :key="t.label" :to="t.link" class="metric">
-          <span class="metric-value" :class="tileTone(t)">{{ t.value }}<small>/{{ t.of }}</small></span>
-          <span class="metric-label">{{ t.label }}</span>
-        </router-link>
-        <div class="metric">
-          <span class="metric-value">{{ overview?.fleet?.qps == null ? '—' : fixed(overview.fleet.qps) }}</span>
-          <span class="metric-label">Queries/s now</span>
-        </div>
-        <div class="metric">
-          <span class="metric-value">{{ overview?.fleet ? overview.fleet.blocked_pct + '%' : '—' }}</span>
-          <span class="metric-label">Blocked, last 24 h</span>
-        </div>
-      </div>
+    <section class="stat-grid" aria-label="Fleet at a glance">
+      <component :is="t.link ? 'router-link' : 'div'" v-for="t in tiles" :key="t.label" :to="t.link" class="stat-tile">
+        <Icon :name="t.icon" :size="22" class="stat-icon" />
+        <span class="stat-label">{{ t.label }}</span>
+        <span class="stat-value" :class="tileTone(t)">{{ t.value }}<span v-if="t.of != null" class="of">&nbsp;/&nbsp;{{ t.of }}</span></span>
+      </component>
     </section>
 
     <!-- Needs attention: only when there is something to act on -->
