@@ -63,6 +63,9 @@ EOF
 chmod 600 .env
 ```
 
+The block above is everything you need. Every other setting, with its default and a
+comment, is listed in [`.env.example`](.env.example); copy the lines you want into `.env`.
+
 **3. Start it**
 
 ```bash

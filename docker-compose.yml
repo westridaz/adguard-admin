@@ -11,6 +11,31 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       # No default: startup rejects "admin", so this must be set explicitly.
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # --- Host agents --------------------------------------------------
+      # Push the shipped agent build to hosts running another version.
+      AGENT_AUTO_UPDATE: ${AGENT_AUTO_UPDATE:-true}
+      AGENT_UPDATE_RETRY_MINUTES: ${AGENT_UPDATE_RETRY_MINUTES:-30}
+      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-15}
+      AGENT_DEFAULT_PORT: ${AGENT_DEFAULT_PORT:-8443}
+      ADGUARD_IMAGE: ${ADGUARD_IMAGE:-adguard/adguardhome:latest}
+      DNSDIST_IMAGE: ${DNSDIST_IMAGE:-powerdns/dnsdist-20:2.0.8}
+      ADGUARD_COLOCATED_DNS_PORT: ${ADGUARD_COLOCATED_DNS_PORT:-5335}
+      # --- Provisioning defaults ----------------------------------------
+      ADGUARD_DEFAULT_HTTP_PORT: ${ADGUARD_DEFAULT_HTTP_PORT:-3000}
+      ADGUARD_DEFAULT_HTTPS_PORT: ${ADGUARD_DEFAULT_HTTPS_PORT:-443}
+      ADGUARD_DNS_PORT: ${ADGUARD_DNS_PORT:-53}
+      # --- Syncing ------------------------------------------------------
+      ADGUARD_TIMEOUT_SECONDS: ${ADGUARD_TIMEOUT_SECONDS:-10}
+      # On: also remove rewrites, lists and services added by hand on a server.
+      DEFAULT_PRUNE: ${DEFAULT_PRUNE:-false}
+      # --- Security -----------------------------------------------------
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-720}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-10}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-300}
+      LOGIN_LOCKOUT_SECONDS: ${LOGIN_LOCKOUT_SECONDS:-300}
+      # Embedded AdGuard UI proxy; turn off if you do not trust every server.
+      UI_PROXY_ENABLED: ${UI_PROXY_ENABLED:-true}
+      PROXY_TOKEN_TTL_MINUTES: ${PROXY_TOKEN_TTL_MINUTES:-60}
       # Saves are pushed after SYNC_PUSH_DELAY_SECONDS; every server is
       # re-checked for drift every SYNC_INTERVAL_SECONDS.
       SYNC_PUSH_DELAY_SECONDS: ${SYNC_PUSH_DELAY_SECONDS:-1}
@@ -25,6 +50,8 @@ services:
       AUTO_UPDATE_INTERVAL_SECONDS: ${AUTO_UPDATE_INTERVAL_SECONDS:-3600}
       # Maintenance window, HH:MM-HH:MM UTC. Empty means any time.
       AUTO_UPDATE_WINDOW: ${AUTO_UPDATE_WINDOW:-}
+      AUTO_UPDATE_RETRY_HOURS: ${AUTO_UPDATE_RETRY_HOURS:-6}
+      AUTO_UPDATE_RESTART_TIMEOUT_SECONDS: ${AUTO_UPDATE_RESTART_TIMEOUT_SECONDS:-300}
       # Public URL of this admin app, reachable by provisioned servers.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
       PROVISION_TOKEN_TTL_HOURS: ${PROVISION_TOKEN_TTL_HOURS:-24}
@@ -50,6 +77,7 @@ services:
       OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
       OIDC_PKCE: ${OIDC_PKCE:-true}
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:8080/api/auth/oidc/callback}
+      OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
       OIDC_ALLOW_USERNAME_LINKING: ${OIDC_ALLOW_USERNAME_LINKING:-false}
     volumes:
