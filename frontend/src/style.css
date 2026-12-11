@@ -737,3 +737,28 @@ a.stat-tile:hover { background: var(--hover); }
   table.stack td.row-actions { text-align: left; padding-top: 4px; }
   table.stack tr:has(td[colspan]) { display: block; }
 }
+
+/* Segmented choice (for example "where a list applies") */
+.segmented { display: flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; width: fit-content; max-width: 100%; }
+.segmented button {
+  border: 0; border-right: 1px solid var(--border); background: var(--card); color: var(--text);
+  padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.segmented button:last-child { border-right: 0; }
+.segmented button:hover:not(:disabled):not(.on) { background: var(--bg); }
+.segmented button.on { background: var(--primary); color: #fff; }
+.segmented button:disabled { cursor: default; opacity: .7; }
+
+/* Source labels on a list, and the source picker in its drawer */
+.chip {
+  display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text); white-space: nowrap;
+}
+.chip.off { opacity: .55; text-decoration: line-through; }
+.chip.mine { border-style: dashed; }
+.source-pick { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); max-height: 260px; overflow-y: auto; }
+.source-pick label { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin: 0; font-weight: 500; cursor: pointer; border-bottom: 1px solid var(--border); }
+.source-pick label:last-child { border-bottom: 0; }
+.source-pick label:hover { background: var(--bg); }
+.source-pick input { width: auto; flex: none; }
+.source-pick .source-name { flex: 1; min-width: 0; }

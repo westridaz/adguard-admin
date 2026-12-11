@@ -1,0 +1,38 @@
+# Try a branch next to your running install, with its own empty database.
+#
+#   PREVIEW_BASE_URL=http://<this-machine>:8081 \
+#     docker compose -p adguard-admin-preview -f docker-compose.preview.yml up -d
+#
+# It reads the same .env (keys, admin login) but keeps its own data in a
+# separate volume, so nothing here touches your real servers or settings.
+# Remove it again with:
+#   docker compose -p adguard-admin-preview -f docker-compose.preview.yml down -v
+services:
+  app:
+    image: ghcr.io/westridaz/adguard-admin:lists-section
+    pull_policy: always
+    container_name: adguard-admin-preview
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////data/adguard_admin.db
+      PUBLIC_BASE_URL: ${PREVIEW_BASE_URL:-http://localhost:8081}
+      FRONTEND_URL: ${PREVIEW_BASE_URL:-http://localhost:8081}
+      CORS_ORIGINS: ${PREVIEW_BASE_URL:-http://localhost:8081}
+    volumes:
+      - adguard_admin_preview_data:/data
+    ports:
+      - "8081:8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+
+volumes:
+  adguard_admin_preview_data:
