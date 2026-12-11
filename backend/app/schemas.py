@@ -903,20 +903,11 @@ class ListSourceRead(BaseModel):
 
 
 class ListSourceCreate(BaseModel):
-    # A scraped site (key from GET /api/lists/scrapers), or name + url for an imported list.
-    scraper: Optional[str] = None
     name: Optional[str] = None
     url: Optional[str] = None
     format: str = "auto"
     enabled: bool = True
     interval_hours: int = 24
-
-
-class ScraperRead(BaseModel):
-    key: str
-    name: str
-    url: str
-    added: bool
 
 
 class ListSourceUpdate(BaseModel):

@@ -14,7 +14,7 @@ from ..database import engine as db_engine
 from ..models import (
     ConfigScope, DomainList, FilterKind, FilterList, ListEvent, ListSource, LocalEntry, SourceKind,
 )
-from . import custom, scrapers, store
+from . import custom, domains, store
 
 logger = logging.getLogger("adguard_admin.lists")
 
@@ -25,49 +25,20 @@ def _now() -> datetime:
 
 
 def extra_exclusions() -> None:
-    scrapers.set_extra_exclusions(settings.exclude_domains.split(","))
-
-
-# --------------------------------------------------------------------------- #
-# Scraped sources
-# --------------------------------------------------------------------------- #
-def available_scrapers(session: Session) -> list[dict]:
-    """The sites this app knows how to read, and whether one was added already."""
-    have = {x.key for x in session.exec(select(ListSource).where(ListSource.kind == SourceKind.builtin)).all()}
-    return [
-        {"key": key, "name": name, "url": url, "added": key in have}
-        for key, (name, url, _on) in scrapers.BUILTIN_SOURCES.items()
-    ]
-
-
-def add_scraper(session: Session, key: str, *, name: str | None = None, enabled: bool = True) -> ListSource:
-    """Add a scraped site as a source. Nothing is added unless someone asks."""
-    if key not in scrapers.BUILTIN_SOURCES:
-        raise ValueError(f"unknown site {key!r}")
-    if session.exec(select(ListSource).where(ListSource.key == key)).first():
-        raise ValueError("this site is already added")
-    label, url, _on = scrapers.BUILTIN_SOURCES[key]
-    src = ListSource(key=key, name=name or label, kind=SourceKind.builtin, url=url, enabled=enabled)
-    session.add(src)
-    session.commit()
-    session.refresh(src)
-    return src
+    domains.set_extra_exclusions(settings.exclude_domains.split(","))
 
 
 # --------------------------------------------------------------------------- #
 # Refreshing a source
 # --------------------------------------------------------------------------- #
 def _fetch_domains(src: ListSource) -> set[str]:
-    if src.kind == SourceKind.builtin:
-        parser = scrapers.PARSERS.get(src.key)
-        if parser is None:
-            raise ValueError(f"no parser for source {src.key!r}")
-        return set(parser(scrapers.fetch(src.url)))
+    if src.kind != SourceKind.custom:
+        raise ValueError("this kind of source is no longer supported; delete it and add the list by its web address")
     text = custom.download(src.url)
-    domains = custom.parse_text(text, src.format, limit=settings.lists_custom_max_domains)
-    if not domains:
+    found = custom.parse_text(text, src.format, limit=settings.lists_custom_max_domains)
+    if not found:
         raise custom.ImportError_("no domains found; the list is empty or in another format")
-    return domains
+    return found
 
 
 def refresh_source(source_id: int) -> dict:

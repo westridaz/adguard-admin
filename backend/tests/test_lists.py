@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import shutil
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from sqlmodel import select
 
 from app.config import settings
-from app.lists import custom, engine as lists_engine, scrapers, store
+from app.lists import custom, domains as list_domains, engine as lists_engine, store
 from app.models import (
-    ConfigScope, DomainList, FilterKind, FilterList, ListSource, LocalEntry, Zone,
+    ConfigScope, DomainList, FilterKind, FilterList, ListSource, LocalEntry, SourceKind, Zone,
 )
 from tests.conftest import auth_headers, make_user
 
@@ -27,6 +27,8 @@ def _lists_dir():
     shutil.rmtree(root, ignore_errors=True)
 
 
+SAMPLE_SOURCES = {"politie": FilterKind.blocklist, "afm": FilterKind.blocklist, "fsma": FilterKind.blocklist,
+                  "opgelicht": FilterKind.blocklist}
 SAMPLE_LISTS = {
     "fraude-nl": ("Netherlands", FilterKind.blocklist, ["politie", "afm"]),
     "fraude-benelux": ("Benelux", FilterKind.blocklist, ["politie", "afm", "fsma"]),
@@ -37,10 +39,12 @@ SAMPLE_LISTS = {
 
 @pytest.fixture
 def seeded(session):
-    """The scraped sites added, and a few lists built from them. A fresh install
-    has none of this; the app only creates what a person asks for."""
-    for key, (_name, _url, on) in scrapers.BUILTIN_SOURCES.items():
-        lists_engine.add_scraper(session, key, enabled=on)
+    """A few sources and lists, as a person would have set them up. A fresh
+    install has none; the app only creates what it is asked to."""
+    for key, role in SAMPLE_SOURCES.items():
+        session.add(ListSource(key=key, name=key.title(), kind=SourceKind.custom, url=f"https://example.com/{key}.txt",
+                               format="domains", role=role))
+    session.commit()
     by_key = {s.key: s.id for s in session.exec(select(ListSource)).all()}
     for slug, (name, kind, keys) in SAMPLE_LISTS.items():
         session.add(DomainList(slug=slug, name=name, kind=kind, source_ids=[by_key[k] for k in keys],
@@ -56,58 +60,16 @@ def editor_headers(client, session):
 
 
 # --------------------------------------------------------------------------- #
-# Scrapers
+# Domains
 # --------------------------------------------------------------------------- #
-POLICE = (
-    "<ul><li><h3>Rekeningnummers:</h3></li><li>NL01BANK</li><li><h3>URL's:</h3></li>"
-    "<li>bad-shop.nl</li><li>http://scam.example.com/path</li><li>x@y.nl</li><li>google.com</li>"
-    "<li><h3>E-mailadressen:</h3></li><li>a@b.nl</li></ul>"
-)
-
-
-def test_hostname_normalises_and_excludes():
-    assert scrapers.hostname("https://Evil-Shop.NL/x") == "evil-shop.nl"
-    assert scrapers.hostname("google.com") is None          # on the exclusion list
-    assert scrapers.hostname("mail@host.nl") is None
-    assert scrapers.hostname("not a host") is None
-
-
-def test_police_collects_urls_only():
-    assert scrapers.police(POLICE) == {"bad-shop.nl", "scam.example.com"}
-
-
-def test_police_refuses_a_changed_layout():
-    with pytest.raises(ValueError, match="structure changed"):
-        scrapers.police("<ul><li>nothing useful</li></ul>")
-
-
-def test_afm_detail_reads_domeinnaam_fields():
-    page = "<p>Domeinnaam: foo-shop.nl, bar.be</p><p>Domeinnaam:</p><p>baz.nl</p>"
-    assert scrapers.afm_detail(page) == {"foo-shop.nl", "bar.be", "baz.nl"}
-
-
-def test_table_source_takes_recent_rows_of_the_right_type():
-    today = date.today().strftime("%d/%m/%Y")
-    old = (date.today() - timedelta(days=400)).strftime("%d/%m/%Y")
-    page = (
-        "<table><tr><th>Datum</th><th>Website</th><th>Type fraude</th></tr>"
-        f"<tr><td>{today}</td><td>fraude-site.be</td><td>Boiler room</td></tr>"
-        f"<tr><td>{today}</td><td>other.be</td><td>Something else</td></tr>"
-        f"<tr><td>{old}</td><td>ancient.be</td><td>Boiler room</td></tr></table>"
-    )
-    assert scrapers.fsma(page) == {"fraude-site.be"}
-
-
-def test_table_source_refuses_when_nothing_matches():
-    with pytest.raises(ValueError):
-        scrapers.fsma("<table><tr><th>Datum</th><th>Website</th></tr></table>")
-
-
-def test_fetch_only_talks_to_known_source_hosts():
-    with pytest.raises(scrapers.FetchError):
-        scrapers.fetch("https://evil.example.com/page")
-    with pytest.raises(scrapers.FetchError):
-        scrapers.fetch("http://www.politie.nl/page")        # not https
+def test_exclusions_hold_back_big_sites():
+    assert not list_domains.DOMAIN.fullmatch("not a domain")
+    assert "google.com" in list_domains.EXCLUDE
+    assert custom.parse_line("google.com", "domains") is None            # never published
+    assert custom.parse_line("evil-shop.nl", "domains") == "evil-shop.nl"
+    list_domains.set_extra_exclusions(["Shady-Example.NL "])
+    assert custom.parse_line("shady-example.nl", "domains") is None
+    list_domains.EXCLUDE.discard("shady-example.nl")
 
 
 # --------------------------------------------------------------------------- #
@@ -164,18 +126,6 @@ def test_a_fresh_install_has_no_sources_and_no_lists(client, session, editor_hea
     assert session.exec(select(FilterList)).all() == []
 
 
-def test_scraped_sites_are_added_on_request(client, session, editor_headers):
-    sites = client.get("/api/lists/scrapers", headers=editor_headers).json()
-    assert {x["key"] for x in sites} >= {"politie", "afm", "fsma", "opgelicht"} and not any(x["added"] for x in sites)
-    r = client.post("/api/lists/sources", json={"scraper": "politie"}, headers=editor_headers)
-    assert r.status_code == 201 and r.json()["kind"] == "builtin" and r.json()["name"] == "Police Netherlands"
-    assert client.post("/api/lists/sources", json={"scraper": "politie"}, headers=editor_headers).status_code == 409
-    assert client.post("/api/lists/sources", json={"scraper": "nonsense"}, headers=editor_headers).status_code == 400
-    added = {x["key"]: x["added"] for x in client.get("/api/lists/scrapers", headers=editor_headers).json()}
-    assert added["politie"] and not added["afm"]
-    assert client.delete(f"/api/lists/sources/{r.json()['id']}", headers=editor_headers).status_code == 204
-
-
 def test_a_list_can_ask_for_its_own_address(client, session, editor_headers):
     r = client.post("/api/lists", json={"name": "Old address", "slug": "fraude-all"}, headers=editor_headers)
     assert r.status_code == 201 and r.json()["url"] == "http://testserver/lists/fraude-all.txt"
@@ -192,6 +142,14 @@ def test_refresh_stores_domains_and_logs_an_event(seeded, session, monkeypatch):
     src = session.get(ListSource, src.id)
     assert src.domain_count == 2 and src.last_error is None and src.last_ok_at is not None
     assert list(store.read("politie")) == ["a.nl", "b.nl"]
+
+
+def test_a_leftover_scraped_source_explains_itself(session):
+    src = ListSource(key="politie", name="Old", kind=SourceKind.builtin, url="https://www.politie.nl/x")
+    session.add(src)
+    session.commit()
+    out = lists_engine.refresh_source(src.id)
+    assert not out["ok"] and "no longer supported" in out["message"]
 
 
 def test_failed_refresh_keeps_the_previous_domains(seeded, session, monkeypatch):
@@ -327,7 +285,7 @@ def test_nothing_is_locked_in(client, seeded, session, editor_headers):
     dl = session.exec(select(DomainList).where(DomainList.slug == "fraude-all")).one()
     src = session.exec(select(ListSource).where(ListSource.key == "politie")).one()
     src_id = src.id
-    assert client.patch(f"/api/lists/sources/{src.id}", json={"url": "https://x.example/"}, headers=editor_headers).status_code == 400
+    assert client.patch(f"/api/lists/sources/{src.id}", json={"url": "https://x.example/list.txt"}, headers=editor_headers).status_code == 200
     assert client.patch(f"/api/lists/sources/{src.id}", json={"enabled": False}, headers=editor_headers).status_code == 200
     assert client.delete(f"/api/lists/{dl.id}", headers=editor_headers).status_code == 204
     assert client.delete(f"/api/lists/sources/{src.id}", headers=editor_headers).status_code == 204

@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from ..config import settings
-from .scrapers import DOMAIN, EXCLUDE
+from .domains import DOMAIN, EXCLUDE
 
 FORMATS = ("auto", "domains", "adguard", "hosts", "allow-adguard", "allow-domains")
 MAX_REDIRECTS = 3

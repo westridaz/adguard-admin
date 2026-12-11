@@ -21,7 +21,7 @@ from ..models import (
 )
 from ..schemas import (
     DomainListCreate, DomainListRead, DomainListUpdate, ListEventRead, ListSourceCreate, ListSourceRead,
-    ListSourceUpdate, LocalEntryCreate, LocalEntryRead, ScraperRead,
+    ListSourceUpdate, LocalEntryCreate, LocalEntryRead,
 )
 from ..validators import ValidationError, validate_display_name, validate_domain
 from .filters import _validate_scope
@@ -183,27 +183,10 @@ def list_sources(_: CurrentUser, session: SessionDep):
     return session.exec(select(ListSource).order_by(ListSource.id)).all()
 
 
-@router.get("/scrapers", response_model=list[ScraperRead])
-def list_scrapers(_: CurrentUser, session: SessionDep):
-    """Sites this app can read, for the "Scraped site" choice when adding a source."""
-    return lists_engine.available_scrapers(session)
-
-
 @router.post("/sources", response_model=ListSourceRead, status_code=status.HTTP_201_CREATED)
 def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionDep):
     if not 1 <= payload.interval_hours <= 24 * 30:
         raise HTTPException(status_code=400, detail="interval_hours must be between 1 and 720")
-    if payload.scraper:
-        try:
-            src = lists_engine.add_scraper(session, payload.scraper, name=(payload.name or "").strip() or None,
-                                           enabled=payload.enabled)
-        except ValueError as exc:
-            raise HTTPException(status_code=409 if "already" in str(exc) else 400, detail=str(exc))
-        src.interval_hours = payload.interval_hours
-        session.add(src)
-        session.commit()
-        session.refresh(src)
-        return src
     try:
         name = validate_display_name(payload.name or "")
     except ValidationError as exc:
@@ -231,9 +214,6 @@ def update_source(source_id: int, payload: ListSourceUpdate, _: RequireEditor, s
     if src is None:
         raise HTTPException(status_code=404, detail="source not found")
     data = payload.model_dump(exclude_unset=True)
-    builtin = src.kind == SourceKind.builtin
-    if builtin and set(data) - {"enabled", "interval_hours"}:
-        raise HTTPException(status_code=400, detail="a built-in source can only be switched on or off or given another interval")
     if "interval_hours" in data:
         if not 1 <= data["interval_hours"] <= 24 * 30:
             raise HTTPException(status_code=400, detail="interval_hours must be between 1 and 720")

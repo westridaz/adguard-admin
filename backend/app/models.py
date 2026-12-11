@@ -541,7 +541,7 @@ class LoadBalancerBackend(SQLModel, table=True):
 # Lists: sources that are scraped or imported, and the lists built from them
 # --------------------------------------------------------------------------- #
 class SourceKind(str, Enum):
-    builtin = "builtin"      # a scraped fraud-warning site (see lists.scrapers)
+    builtin = "builtin"      # no longer created; rows from early previews are kept so they can be deleted
     custom = "custom"        # an imported list from an HTTPS URL
 
 
