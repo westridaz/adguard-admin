@@ -49,12 +49,15 @@ from .models import (
     FilterKind,
     FilterList,
     ForwardZone,
+    ManagedClient,
     RecordScope,
     Server,
     SyncStatus,
     Upstream,
 )
 from .security import decrypt_secret
+from .settings_profile import effective_for_server, split_by_flag
+from .sync_settings import SETTINGS_AREAS, sync_clients, sync_dhcp
 
 logger = logging.getLogger("adguard_admin.sync")
 
@@ -93,6 +96,7 @@ class ManagedState:
     filters: set[str] = field(default_factory=set)
     whitelist_filters: set[str] = field(default_factory=set)
     blocked_services: set[str] = field(default_factory=set)
+    clients: set[str] = field(default_factory=set)
     # Informational: rewrites on the server that we neither want nor added.
     unmanaged_rewrites: list[str] = field(default_factory=list)
 
@@ -108,6 +112,7 @@ class ManagedState:
             filters={str(u) for u in data.get("filters") or []},
             whitelist_filters={str(u) for u in data.get("whitelist_filters") or []},
             blocked_services={str(i) for i in data.get("blocked_services") or []},
+            clients={str(n) for n in data.get("clients") or []},
             unmanaged_rewrites=[str(r) for r in data.get("unmanaged_rewrites") or []],
         )
 
@@ -117,6 +122,7 @@ class ManagedState:
             "filters": sorted(self.filters),
             "whitelist_filters": sorted(self.whitelist_filters),
             "blocked_services": sorted(self.blocked_services),
+            "clients": sorted(self.clients),
             "unmanaged_rewrites": self.unmanaged_rewrites[:UNMANAGED_LIST_LIMIT],
         }
 
@@ -126,6 +132,7 @@ class ManagedState:
             filters=set(self.filters),
             whitelist_filters=set(self.whitelist_filters),
             blocked_services=set(self.blocked_services),
+            clients=set(self.clients),
             unmanaged_rewrites=list(self.unmanaged_rewrites),
         )
 
@@ -151,6 +158,9 @@ class ServerPlan:
     prune: bool
     manage_upstreams: bool
     manage_filtering: bool
+    manage_settings: bool = False
+    manage_clients: bool = False
+    manage_dhcp: bool = False
     # Prune rewrites on this pass only (the "remove unmanaged rewrites" action).
     prune_rewrites_once: bool = False
     managed: ManagedState = field(default_factory=ManagedState)
@@ -158,6 +168,11 @@ class ServerPlan:
     upstream_lists: dict[str, list[str]] = field(default_factory=dict)
     filters: dict[str, list[FilterSpec]] = field(default_factory=dict)
     blocked_services: list[str] = field(default_factory=list)
+    # Effective settings profile (see app.settings_profile), the persistent
+    # clients that apply here, and the DHCP part of the profile.
+    settings: dict = field(default_factory=dict)
+    clients: list[dict] = field(default_factory=list)
+    dhcp: dict = field(default_factory=dict)
 
     @property
     def prune_rewrites(self) -> bool:
@@ -194,6 +209,9 @@ class ServerSyncResult:
     deleted: list[str] = field(default_factory=list)
     upstreams_changed: bool = False
     filtering_changed: bool = False
+    settings_changed: bool = False
+    clients_changed: bool = False
+    dhcp_changed: bool = False
     error: str | None = None
     # Individual changes the server refused; the rest of the pass still applied.
     errors: list[str] = field(default_factory=list)
@@ -277,6 +295,28 @@ def desired_blocked_services_for_server(session: Session, server: Server) -> lis
     return sorted({r.service_id.strip() for r in rows if _scope_matches(r, server) and r.service_id.strip()})
 
 
+def desired_clients_for_server(session: Session, server: Server) -> list[dict]:
+    """Persistent clients that apply to this server, as plain dicts (one per name)."""
+    rows = session.exec(select(ManagedClient).where(ManagedClient.enabled == True)).all()  # noqa: E712
+    out: dict[str, dict] = {}
+    # A narrower scope wins over a broader one when two share a name.
+    rank = {ConfigScope.global_: 0, ConfigScope.zone: 1, ConfigScope.server: 2}
+    for c in sorted(rows, key=lambda r: rank[r.scope]):
+        if not _scope_matches(c, server) or not c.name.strip():
+            continue
+        out[c.name.strip()] = {
+            "name": c.name.strip(),
+            "ids": list(c.ids or []), "tags": list(c.tags or []),
+            "use_global_settings": c.use_global_settings, "filtering_enabled": c.filtering_enabled,
+            "parental_enabled": c.parental_enabled, "safebrowsing_enabled": c.safebrowsing_enabled,
+            "safesearch_enabled": c.safesearch_enabled,
+            "use_global_blocked_services": c.use_global_blocked_services,
+            "blocked_services": list(c.blocked_services or []), "upstreams": list(c.upstreams or []),
+            "ignore_querylog": c.ignore_querylog, "ignore_statistics": c.ignore_statistics,
+        }
+    return [out[k] for k in sorted(out)]
+
+
 # AdGuard's filtering/status splits lists into these two response keys.
 _FILTER_KINDS = [
     (FilterKind.blocklist, False, "filters"),
@@ -300,6 +340,9 @@ def build_plan(session: Session, server: Server, *, prune_rewrites_once: bool = 
         prune=server.prune,
         manage_upstreams=server.manage_upstreams,
         manage_filtering=server.manage_filtering,
+        manage_settings=server.manage_settings,
+        manage_clients=server.manage_clients,
+        manage_dhcp=server.manage_dhcp,
         prune_rewrites_once=prune_rewrites_once,
         managed=ManagedState.from_json(server.managed_state),
         rewrites=desired_rewrites_for_server(session, server),
@@ -322,6 +365,16 @@ def build_plan(session: Session, server: Server, *, prune_rewrites_once: bool = 
             for kind, _whitelist, key in _FILTER_KINDS
         }
         plan.blocked_services = desired_blocked_services_for_server(session, server)
+
+    if server.manage_settings or server.manage_dhcp:
+        general, dhcp = split_by_flag(effective_for_server(session, server))
+        if server.manage_settings:
+            plan.settings = general
+        if server.manage_dhcp:
+            plan.dhcp = dhcp
+
+    if server.manage_clients:
+        plan.clients = desired_clients_for_server(session, server)
 
     return plan
 
@@ -504,7 +557,8 @@ async def _reconcile_filtering(
             state.whitelist_filters = ours
 
     # Make sure the filtering engine itself is on when we manage blocklists.
-    if desired_block_enabled and not status.get("enabled"):
+    # (Unless the settings profile says what the switch should be: then it decides.)
+    if desired_block_enabled and not status.get("enabled") and "filtering_enabled" not in plan.settings:
         changed = True
         await p.attempt("enable filtering", lambda: client.filtering_config(True, int(status.get("interval") or 24)))
 
@@ -535,6 +589,21 @@ async def _reconcile_filtering(
         else:
             state.blocked_services = set(desired_ids)
 
+    return changed
+
+
+async def _reconcile_settings(plan: ServerPlan, client: AdGuardClient, p: _Pass) -> bool:
+    """Run each settings area on its own, so one the server refuses does not stop the rest."""
+    changed = False
+    for label, area in SETTINGS_AREAS:
+        try:
+            changed |= await area(plan.settings, client, p)
+        except AdGuardError as exc:
+            if _ends_the_pass(exc):
+                raise
+            # 404/405: an AdGuard too old to have this endpoint. Nothing to do.
+            if exc.status_code not in (404, 405):
+                p.errors.append(f"read {label}: {exc}")
     return changed
 
 
@@ -625,7 +694,26 @@ async def apply_plan(plan: ServerPlan, *, dry_run: bool = False) -> tuple[Server
                 if _ends_the_pass(exc):
                     raise
                 p.errors.append(f"read filtering: {exc}")
-        changed |= result.upstreams_changed or result.filtering_changed
+
+        if plan.manage_settings and plan.settings:
+            result.settings_changed = await _reconcile_settings(plan, client, p)
+        if plan.manage_clients:
+            try:
+                result.clients_changed, state.clients = await sync_clients(
+                    plan.clients, plan.managed.clients, client, p)
+            except AdGuardError as exc:
+                if _ends_the_pass(exc):
+                    raise
+                p.errors.append(f"read clients: {exc}")
+        if plan.manage_dhcp and plan.dhcp:
+            try:
+                result.dhcp_changed = await sync_dhcp(plan.dhcp, client, p)
+            except AdGuardError as exc:
+                if _ends_the_pass(exc):
+                    raise
+                p.errors.append(f"read DHCP: {exc}")
+        changed |= (result.upstreams_changed or result.filtering_changed or result.settings_changed
+                    or result.clients_changed or result.dhcp_changed)
 
         result.status = SyncStatus.online
         result.errors = list(p.errors)

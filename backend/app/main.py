@@ -23,12 +23,14 @@ from .routers import (
     forward_zones,
     ha_compat,
     loadbalancers,
+    managed_clients,
     metrics,
     provision,
     proxy,
     querylog,
     records,
     servers,
+    settings_profiles,
     sync,
     updates,
     upstreams,
@@ -265,6 +267,8 @@ app.include_router(upstreams.router)
 app.include_router(forward_zones.router)
 app.include_router(filters.router)
 app.include_router(blocked_services.router)
+app.include_router(settings_profiles.router)
+app.include_router(managed_clients.router)
 app.include_router(proxy.router)
 app.include_router(querylog.router)
 app.include_router(updates.router)

@@ -11,6 +11,8 @@ import LoadBalancers from './views/LoadBalancers.vue'
 import Records from './views/Records.vue'
 import DnsSettings from './views/DnsSettings.vue'
 import Filtering from './views/Filtering.vue'
+import ServerSettings from './views/ServerSettings.vue'
+import Clients from './views/Clients.vue'
 import QueryLog from './views/QueryLog.vue'
 import Provision from './views/Provision.vue'
 import Updates from './views/Updates.vue'
@@ -27,6 +29,8 @@ const routes = [
   { path: '/records', name: 'records', component: Records },
   { path: '/dns-settings', name: 'dns-settings', component: DnsSettings },
   { path: '/filtering', name: 'filtering', component: Filtering },
+  { path: '/settings', name: 'settings', component: ServerSettings },
+  { path: '/clients', name: 'clients', component: Clients },
   { path: '/query-log', name: 'query-log', component: QueryLog },
   { path: '/updates', name: 'updates', component: Updates },
   { path: '/provision', name: 'provision', component: Provision, meta: { editor: true } },

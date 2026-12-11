@@ -90,7 +90,7 @@ onMounted(load)
 
 <template>
   <div class="topbar">
-    <h1>DNS Settings</h1>
+    <h1>Upstreams</h1>
   </div>
   <div class="content">
     <p class="muted" style="margin-top:0">

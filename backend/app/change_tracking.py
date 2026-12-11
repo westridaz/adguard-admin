@@ -22,8 +22,10 @@ from .models import (
     DNSRecord,
     FilterList,
     ForwardZone,
+    ManagedClient,
     RecordScope,
     Server,
+    SettingsProfile,
     Upstream,
     Zone,
 )
@@ -36,13 +38,14 @@ _INFO_KEY = "adguard_admin.pending_push"
 # Server columns that change what a server should be sent, or how to reach it.
 _SERVER_CONFIG = (
     "url", "username", "password_enc", "tls_cert", "zone_id", "enabled",
-    "prune", "manage_upstreams", "manage_filtering", "dns_port", "expose_web_ui",
+    "prune", "manage_upstreams", "manage_filtering", "manage_settings", "manage_clients",
+    "manage_dhcp", "dns_port", "expose_web_ui",
 )
 # ...of which these also affect hosts/balancers or the server-hostname records.
 _SERVER_HOSTS = ("zone_id", "enabled", "dns_port", "expose_web_ui")
 _SERVER_HOSTNAMES = ("url",)
 
-_SCOPED = (Upstream, ForwardZone, FilterList, BlockedService)
+_SCOPED = (Upstream, ForwardZone, FilterList, BlockedService, ManagedClient)
 
 
 def _values(obj, attr: str) -> list:
@@ -91,6 +94,21 @@ def _scoped_targets(obj, req: PushRequest) -> None:
         req.all_servers = True  # unknown scope: be safe, re-check everyone
 
 
+def _profile_targets(obj: SettingsProfile, req: PushRequest) -> None:
+    # Old and new target both count: a profile moved to another zone must also
+    # be taken off the first one's servers.
+    scopes = _values(obj, "scope")
+    if ConfigScope.global_ in scopes:
+        req.all_servers = True
+        return
+    if ConfigScope.zone in scopes:
+        req.zone_ids |= {v for v in _values(obj, "zone_id") if isinstance(v, int)}
+    if ConfigScope.server in scopes:
+        req.server_ids |= {v for v in _values(obj, "server_id") if isinstance(v, int)}
+    if not (req.zone_ids or req.server_ids):
+        req.all_servers = True
+
+
 def _collect(session: Session) -> PushRequest:
     req = PushRequest()
     new, dirty, deleted = session.new, session.dirty, session.deleted
@@ -102,6 +120,9 @@ def _collect(session: Session) -> PushRequest:
         elif isinstance(obj, _SCOPED):
             if is_new_or_gone or session.is_modified(obj):
                 _scoped_targets(obj, req)
+        elif isinstance(obj, SettingsProfile):
+            if is_new_or_gone or session.is_modified(obj):
+                _profile_targets(obj, req)
         elif isinstance(obj, Server):
             if obj in deleted:
                 # Its auto hostname record goes; balancers lose a backend.

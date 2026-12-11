@@ -91,6 +91,9 @@ def create_server(payload: ServerCreate, _: RequireEditor, session: SessionDep):
         prune=settings.default_prune if payload.prune is None else payload.prune,
         manage_upstreams=payload.manage_upstreams,
         manage_filtering=payload.manage_filtering,
+        manage_settings=payload.manage_settings,
+        manage_clients=payload.manage_clients,
+        manage_dhcp=payload.manage_dhcp,
         auto_update=(
             settings.auto_update_default if payload.auto_update is None else payload.auto_update
         ),

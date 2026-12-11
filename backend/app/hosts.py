@@ -40,8 +40,10 @@ from .models import (
     LbPolicy,
     LoadBalancer,
     LoadBalancerBackend,
+    ManagedClient,
     ProvisioningToken,
     Server,
+    SettingsProfile,
     SyncStatus,
     Zone,
 )
@@ -95,6 +97,11 @@ def release_references(
             t.server_id = None
             session.add(t)
         for o in session.exec(select(LoadBalancerBackend).where(LoadBalancerBackend.server_id == server_id)).all():
+            session.delete(o)
+        # Settings and clients aimed at this one server go with it.
+        for o in session.exec(select(SettingsProfile).where(SettingsProfile.server_id == server_id)).all():
+            session.delete(o)
+        for o in session.exec(select(ManagedClient).where(ManagedClient.server_id == server_id)).all():
             session.delete(o)
     if lb_id is not None:
         for t in session.exec(tokens.where(ProvisioningToken.load_balancer_id == lb_id)).all():

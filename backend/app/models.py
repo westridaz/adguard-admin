@@ -161,6 +161,14 @@ class Server(SQLModel, table=True):
     manage_upstreams: bool = False
     # Opt-in: also reconcile this server's filtering (blocklists, allowlists, blocked services).
     manage_filtering: bool = False
+    # Opt-in: also sync AdGuard's general settings, DNS config, access lists,
+    # custom filtering rules and theme (see app.settings_profile).
+    manage_settings: bool = False
+    # Opt-in: also sync persistent clients (see ManagedClient).
+    manage_clients: bool = False
+    # Opt-in, kept apart because a DHCP server is specific to one network:
+    # sync the built-in DHCP server's config and static leases.
+    manage_dhcp: bool = False
     # Pinned PEM certificate for verifying TLS to this server (self-signed boxes).
     tls_cert: Optional[str] = None
     # What this app itself put on the server (see app.sync.ManagedState): the
@@ -298,6 +306,44 @@ class FilterList(SQLModel, table=True):
     zone_ids: list[int] = Field(default_factory=list, sa_type=JSON)
     server_id: Optional[int] = Field(default=None, foreign_key="server.id", index=True)
     enabled: bool = True
+    description: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SettingsProfile(SQLModel, table=True):
+    """Settings to enforce on servers, at one level: the whole fleet, one zone
+    or one server. A server's effective settings are the global profile, then
+    its zone's, then its own, merged key by key (see app.settings_profile).
+    Only keys that are present are enforced, so an empty profile syncs nothing."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    scope: ConfigScope = Field(default=ConfigScope.global_, index=True)
+    zone_id: Optional[int] = Field(default=None, foreign_key="zone.id", index=True)
+    server_id: Optional[int] = Field(default=None, foreign_key="server.id", index=True)
+    values: dict = Field(default_factory=dict, sa_type=JSON)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ManagedClient(SQLModel, table=True):
+    """A persistent AdGuard client (a device or group with its own filtering
+    settings), scoped global / zone / server and matched on the server by name."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(index=True)
+    ids: list[str] = Field(default_factory=list, sa_type=JSON)    # IP, CIDR, MAC or ClientID
+    tags: list[str] = Field(default_factory=list, sa_type=JSON)
+    scope: ConfigScope = Field(default=ConfigScope.global_)
+    zone_ids: list[int] = Field(default_factory=list, sa_type=JSON)
+    server_id: Optional[int] = Field(default=None, foreign_key="server.id", index=True)
+    enabled: bool = True
+    use_global_settings: bool = True
+    filtering_enabled: bool = True
+    parental_enabled: bool = False
+    safebrowsing_enabled: bool = False
+    safesearch_enabled: bool = False
+    use_global_blocked_services: bool = True
+    blocked_services: list[str] = Field(default_factory=list, sa_type=JSON)
+    upstreams: list[str] = Field(default_factory=list, sa_type=JSON)
+    ignore_querylog: bool = False
+    ignore_statistics: bool = False
     description: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
 

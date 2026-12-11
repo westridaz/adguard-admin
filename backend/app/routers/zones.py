@@ -5,7 +5,9 @@ from sqlmodel import func, select
 
 from ..deps import CurrentUser, RequireEditor, SessionDep
 from ..hosts import ensure_zone_vrrp
-from ..models import DNSRecord, ForwardZone, LbMode, LoadBalancer, Server, Upstream, Zone
+from ..models import (
+    DNSRecord, ForwardZone, LbMode, LoadBalancer, ManagedClient, Server, SettingsProfile, Upstream, Zone,
+)
 from ..schemas import ZoneCreate, ZoneRead, ZoneUpdate
 
 router = APIRouter(prefix="/api/zones", tags=["zones"])
@@ -100,5 +102,9 @@ def delete_zone(zone_id: int, _: RequireEditor, session: SessionDep):
         raise HTTPException(status_code=400, detail="Zone has DNS records; remove them first")
     if _zone_member_count(session, Upstream, zone_id) or _zone_member_count(session, ForwardZone, zone_id):
         raise HTTPException(status_code=400, detail="Zone has DNS settings; remove them first")
+    if session.exec(select(SettingsProfile).where(SettingsProfile.zone_id == zone_id)).first():
+        raise HTTPException(status_code=400, detail="Zone has synced settings; remove them first")
+    if _zone_member_count(session, ManagedClient, zone_id):
+        raise HTTPException(status_code=400, detail="Zone has clients; remove them first")
     session.delete(zone)
     session.commit()

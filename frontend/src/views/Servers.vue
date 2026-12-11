@@ -119,6 +119,7 @@ function openCreate() {
   form.value = { name: '', url: '', username: '', password: '', zone_id: null, enabled: true,
                  prune: !!syncSettings.value.default_prune,
                  manage_upstreams: false, manage_filtering: false,
+                 manage_settings: false, manage_clients: false, manage_dhcp: false,
                  auto_update: false, install_method: null,
                  import_records: false, import_scope: 'global',
                  import_settings: false, import_settings_scope: 'global',
@@ -130,7 +131,8 @@ function openEdit(s) {
   editing.value = s
   form.value = { name: s.name, url: s.url, username: s.username || '', password: '', zone_id: s.zone_id,
                  enabled: s.enabled, prune: s.prune, manage_upstreams: s.manage_upstreams,
-                 manage_filtering: s.manage_filtering, auto_update: s.auto_update,
+                 manage_filtering: s.manage_filtering, manage_settings: s.manage_settings,
+                 manage_clients: s.manage_clients, manage_dhcp: s.manage_dhcp, auto_update: s.auto_update,
                  install_method: s.install_method, agent_id: s.agent_id || null,
                  dns_port: s.dns_port ?? 53, expose_web_ui: !!s.expose_web_ui }
   error.value = ''
@@ -429,6 +431,9 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
                 <span class="badge global">records</span>
                 <span v-if="s.manage_upstreams" class="badge global">DNS settings</span>
                 <span v-if="s.manage_filtering" class="badge global">filtering</span>
+                <span v-if="s.manage_settings" class="badge global">settings</span>
+                <span v-if="s.manage_clients" class="badge global">clients</span>
+                <span v-if="s.manage_dhcp" class="badge global">DHCP</span>
                 <span v-if="s.prune" class="badge drift" title="Mirror: also removes entries added by hand on the server">mirror</span>
               </span>
             </td>
@@ -532,9 +537,25 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
           <input type="checkbox" id="manage-up" v-model="form.manage_upstreams" />
           <label for="manage-up" style="margin:0">DNS settings (upstreams &amp; forward zones)</label>
         </div>
-        <div class="form-row checkbox-row" style="margin-bottom:12px">
+        <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-filtering" v-model="form.manage_filtering" />
           <label for="manage-filtering" style="margin:0">Filtering (blocklists, allowlists &amp; blocked services)</label>
+        </div>
+        <div class="form-row checkbox-row" style="margin-bottom:4px">
+          <input type="checkbox" id="manage-settings" v-model="form.manage_settings" />
+          <label for="manage-settings" style="margin:0">Server settings (safety services, query log, DNS config, access &amp; custom rules, theme)</label>
+        </div>
+        <div class="form-row checkbox-row" style="margin-bottom:4px">
+          <input type="checkbox" id="manage-clients" v-model="form.manage_clients" />
+          <label for="manage-clients" style="margin:0">Clients (persistent clients)</label>
+        </div>
+        <div class="form-row checkbox-row" style="margin-bottom:4px">
+          <input type="checkbox" id="manage-dhcp" v-model="form.manage_dhcp" />
+          <label for="manage-dhcp" style="margin:0">DHCP server (config &amp; static leases)</label>
+        </div>
+        <div class="hint" style="margin-bottom:12px">
+          Only what you set on the <router-link to="/settings">Settings</router-link> and
+          <router-link to="/clients">Clients</router-link> pages is enforced. A DHCP server belongs to one network, so only switch it on where that is wanted.
         </div>
         <label>When something is removed in AdGuard Admin</label>
         <label class="radio-row" style="margin-top:6px">

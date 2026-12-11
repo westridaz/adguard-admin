@@ -35,8 +35,10 @@ const sections = computed(() => [
   ] },
   { id: 'dns', label: 'DNS', icon: 'servers', items: [
     { to: '/records', label: 'Records' },
-    { to: '/dns-settings', label: 'Settings' },
+    { to: '/dns-settings', label: 'Upstreams' },
     { to: '/filtering', label: 'Filtering' },
+    { to: '/settings', label: 'Settings' },
+    { to: '/clients', label: 'Clients' },
   ] },
   { id: 'system', label: 'System', icon: 'settings', items: [
     { to: '/updates', label: 'Updates' },

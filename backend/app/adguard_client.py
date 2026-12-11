@@ -259,9 +259,44 @@ class AdGuardClient:
         return (await self._request("GET", f"/control/{service}/status")).json()
 
     async def set_safety(self, service: str, enabled: bool) -> None:
-        """POST /control/{service}/{enable,disable} — these take no body."""
+        """POST /control/{service}/{enable,disable} — these take no body.
+
+        Safe Search is the exception: newer AdGuard dropped its enable/disable
+        endpoints for one settings object with a switch per search engine.
+        """
+        if service == "safesearch":
+            await self.set_safesearch(enabled)
+            return
         action = "enable" if enabled else "disable"
         await self._request("POST", f"/control/{service}/{action}")
+
+    _SEARCH_ENGINES = ("bing", "duckduckgo", "ecosia", "google", "pixabay", "yandex", "youtube")
+
+    async def set_safesearch(self, enabled: bool) -> None:
+        """Turn Safe Search on or off, on either generation of AdGuard Home.
+
+        Newer versions take PUT /control/safesearch/settings. Turning it on
+        with every engine off would do nothing, so when none is selected they
+        are all selected; engines someone chose are left as they are.
+        """
+        try:
+            current = await self.safety_status("safesearch")
+        except AdGuardError as exc:
+            if exc.status_code not in (404, 405):
+                raise
+            current = {}
+        if any(e in current for e in self._SEARCH_ENGINES):
+            settings = {e: bool(current.get(e)) for e in self._SEARCH_ENGINES}
+            if enabled and not any(settings.values()):
+                settings = {e: True for e in self._SEARCH_ENGINES}
+            try:
+                await self._request("PUT", "/control/safesearch/settings", json={"enabled": enabled, **settings})
+                return
+            except AdGuardError as exc:
+                if exc.status_code not in (404, 405):
+                    raise
+        action = "enable" if enabled else "disable"
+        await self._request("POST", f"/control/safesearch/{action}")
 
     async def querylog_info(self) -> dict:
         """GET /control/querylog_info — {enabled, interval, anonymize_client_ip}."""
@@ -287,3 +322,121 @@ class AdGuardClient:
         if schedule is not None:
             payload["schedule"] = schedule
         await self._request("PUT", "/control/blocked_services/update", json=payload)
+
+    # --- Query log and statistics settings ----------------------------------
+    _DAY_MS = 86_400_000
+
+    @classmethod
+    def _days(cls, interval) -> float | None:
+        """AdGuard reports a retention as milliseconds (newer) or days (older)."""
+        if interval is None:
+            return None
+        interval = float(interval)
+        return interval / cls._DAY_MS if interval > 1000 else interval
+
+    async def querylog_settings(self) -> dict:
+        """{enabled, interval_days, anonymize_client_ip, _raw}, on either API generation."""
+        try:
+            raw = (await self._request("GET", "/control/querylog/config")).json()
+        except AdGuardError as exc:
+            if exc.status_code not in (404, 405):
+                raise
+            raw = (await self._request("GET", "/control/querylog_info")).json()
+            raw["_legacy"] = True
+        return {
+            "enabled": bool(raw.get("enabled")),
+            "interval_days": self._days(raw.get("interval")),
+            "anonymize_client_ip": bool(raw.get("anonymize_client_ip")),
+            "_raw": raw,
+        }
+
+    async def set_querylog_settings(self, current: dict, changes: dict) -> None:
+        """Apply `changes` (any of enabled / interval_days / anonymize_client_ip) on top of `current`."""
+        raw = dict(current.get("_raw") or {})
+        legacy = bool(raw.pop("_legacy", False))
+        enabled = changes.get("enabled", current.get("enabled"))
+        days = changes.get("interval_days", current.get("interval_days"))
+        anonymize = changes.get("anonymize_client_ip", current.get("anonymize_client_ip"))
+        if legacy:
+            await self._request("POST", "/control/querylog_config", json={
+                "enabled": enabled, "interval": days, "anonymize_client_ip": anonymize})
+            return
+        raw.update({"enabled": enabled, "interval": int(days * self._DAY_MS), "anonymize_client_ip": anonymize})
+        await self._request("PUT", "/control/querylog/config/update", json=raw)
+
+    async def stats_settings(self) -> dict:
+        """{enabled, interval_days, _raw}, on either API generation (older has no switch)."""
+        try:
+            raw = (await self._request("GET", "/control/stats/config")).json()
+        except AdGuardError as exc:
+            if exc.status_code not in (404, 405):
+                raise
+            raw = (await self._request("GET", "/control/stats_info")).json()
+            raw["_legacy"] = True
+        return {
+            "enabled": bool(raw.get("enabled", True)),
+            "interval_days": self._days(raw.get("interval")),
+            "_raw": raw,
+        }
+
+    async def set_stats_settings(self, current: dict, changes: dict) -> None:
+        raw = dict(current.get("_raw") or {})
+        legacy = bool(raw.pop("_legacy", False))
+        enabled = changes.get("enabled", current.get("enabled"))
+        days = changes.get("interval_days", current.get("interval_days"))
+        if legacy:
+            await self._request("POST", "/control/stats_config", json={"interval": days})
+            return
+        raw.update({"enabled": enabled, "interval": int(days * self._DAY_MS)})
+        await self._request("PUT", "/control/stats/config/update", json=raw)
+
+    # --- Access lists, custom rules, profile --------------------------------
+    async def access_list(self) -> dict:
+        """GET /control/access/list — {allowed_clients, disallowed_clients, blocked_hosts}."""
+        return (await self._request("GET", "/control/access/list")).json()
+
+    async def access_set(self, allowed: list[str], disallowed: list[str], blocked_hosts: list[str]) -> None:
+        await self._request("POST", "/control/access/set", json={
+            "allowed_clients": allowed, "disallowed_clients": disallowed, "blocked_hosts": blocked_hosts})
+
+    async def filtering_set_rules(self, rules: list[str]) -> None:
+        """POST /control/filtering/set_rules — replace the custom filtering rules."""
+        await self._request("POST", "/control/filtering/set_rules", json={"rules": rules})
+
+    async def profile(self) -> dict:
+        """GET /control/profile — {name, language, theme}."""
+        return (await self._request("GET", "/control/profile")).json()
+
+    async def set_profile(self, profile: dict) -> None:
+        await self._request("PUT", "/control/profile/update", json=profile)
+
+    # --- Persistent clients -------------------------------------------------
+    async def clients_list(self) -> list[dict]:
+        data = (await self._request("GET", "/control/clients")).json() or {}
+        return list(data.get("clients") or [])
+
+    async def client_add(self, client: dict) -> None:
+        await self._request("POST", "/control/clients/add", json=client)
+
+    async def client_update(self, name: str, client: dict) -> None:
+        await self._request("POST", "/control/clients/update", json={"name": name, "data": client})
+
+    async def client_delete(self, name: str) -> None:
+        await self._request("POST", "/control/clients/delete", json={"name": name})
+
+    # --- DHCP ---------------------------------------------------------------
+    async def dhcp_status(self) -> dict:
+        return (await self._request("GET", "/control/dhcp/status")).json()
+
+    async def dhcp_set_config(self, config: dict) -> None:
+        await self._request("POST", "/control/dhcp/set_config", json=config)
+
+    async def dhcp_add_static_lease(self, lease: dict) -> None:
+        await self._request("POST", "/control/dhcp/add_static_lease", json=lease)
+
+    async def dhcp_update_static_lease(self, lease: dict) -> None:
+        await self._request("POST", "/control/dhcp/update_static_lease", json=lease)
+
+    async def dhcp_remove_static_lease(self, lease: dict) -> None:
+        await self._request("POST", "/control/dhcp/remove_static_lease", json=lease)
+

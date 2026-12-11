@@ -149,6 +149,9 @@ class ServerRead(BaseModel):
     prune: bool
     manage_upstreams: bool
     manage_filtering: bool
+    manage_settings: bool
+    manage_clients: bool
+    manage_dhcp: bool
     auto_update: bool
     install_method: Optional[InstallMethod]
     can_autoupdate: bool
@@ -200,6 +203,9 @@ class ServerCreate(BaseModel):
     prune: Optional[bool] = None
     manage_upstreams: bool = False
     manage_filtering: bool = False
+    manage_settings: bool = False
+    manage_clients: bool = False
+    manage_dhcp: bool = False
     # None means "use AUTO_UPDATE_DEFAULT".
     auto_update: Optional[bool] = None
     install_method: Optional[InstallMethod] = None
@@ -227,6 +233,9 @@ class ServerUpdate(BaseModel):
     prune: Optional[bool] = None
     manage_upstreams: Optional[bool] = None
     manage_filtering: Optional[bool] = None
+    manage_settings: Optional[bool] = None
+    manage_clients: Optional[bool] = None
+    manage_dhcp: Optional[bool] = None
     auto_update: Optional[bool] = None
     install_method: Optional[InstallMethod] = None
     dns_port: Optional[int] = None
@@ -621,6 +630,9 @@ class SyncResultRead(BaseModel):
     deleted: list[str]
     upstreams_changed: bool = False
     filtering_changed: bool = False
+    settings_changed: bool = False
+    clients_changed: bool = False
+    dhcp_changed: bool = False
     error: Optional[str]
     # Individual changes the server refused; the rest of the pass still applied.
     errors: list[str] = []
