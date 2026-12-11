@@ -310,6 +310,9 @@ class FilterList(SQLModel, table=True):
     server_id: Optional[int] = Field(default=None, foreign_key="server.id", index=True)
     enabled: bool = True
     description: Optional[str] = None
+    # Set when the row is the subscription of one of the Lists pages' lists;
+    # such a row is edited there, not on the Filtering page.
+    list_id: Optional[int] = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -532,3 +535,72 @@ class LoadBalancerBackend(SQLModel, table=True):
     enabled: bool = True
     weight: int = 1
     order: int = 1
+
+
+# --------------------------------------------------------------------------- #
+# Lists: sources that are scraped or imported, and the lists built from them
+# --------------------------------------------------------------------------- #
+class SourceKind(str, Enum):
+    builtin = "builtin"      # a scraped fraud-warning site (see lists.scrapers)
+    custom = "custom"        # an imported list from an HTTPS URL
+
+
+class ListSource(SQLModel, table=True):
+    """Where domains come from. The domains themselves live in files under
+    LISTS_DIR (millions of rows do not belong in SQLite); this row keeps the
+    state of the last refresh."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)        # politie, afm, ... or custom-<hex>
+    name: str
+    kind: SourceKind = Field(default=SourceKind.custom)
+    url: str = ""
+    # custom only: auto | domains | adguard | hosts | allow-adguard | allow-domains
+    format: str = "auto"
+    role: FilterKind = Field(default=FilterKind.blocklist)
+    enabled: bool = True
+    interval_hours: int = 6
+    domain_count: int = 0
+    last_attempt_at: Optional[datetime] = None
+    last_ok_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ListEvent(SQLModel, table=True):
+    """One refresh of one source: what changed, or why it failed."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(foreign_key="listsource.id", index=True)
+    at: datetime = Field(default_factory=utcnow, index=True)
+    ok: bool = True
+    message: str = ""
+    added: Optional[int] = None
+    removed: Optional[int] = None
+    total: Optional[int] = None
+
+
+class DomainList(SQLModel, table=True):
+    """A published list: a set of sources (plus optional hand-added domains)
+    served at /lists/<slug>.txt and subscribed on the servers its scope names."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    slug: str = Field(index=True, unique=True)
+    name: str
+    description: str = ""
+    kind: FilterKind = Field(default=FilterKind.blocklist, index=True)
+    source_ids: list[int] = Field(default_factory=list, sa_type=JSON)
+    include_local: bool = False
+    builtin: bool = False
+    # Where AdGuard servers get it. Off means nobody subscribes (still served).
+    enabled: bool = False
+    scope: ConfigScope = Field(default=ConfigScope.global_)
+    zone_ids: list[int] = Field(default_factory=list, sa_type=JSON)
+    server_id: Optional[int] = Field(default=None, foreign_key="server.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class LocalEntry(SQLModel, table=True):
+    """A domain added by hand to every list that includes local entries."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kind: FilterKind = Field(default=FilterKind.blocklist, index=True)
+    domain: str = Field(index=True)
+    note: str = ""
+    created_at: datetime = Field(default_factory=utcnow)

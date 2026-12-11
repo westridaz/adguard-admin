@@ -259,3 +259,18 @@ def backend_name_for(server_name: str, server_id: int) -> str:
     """A dnsdist backend name derived from a server: safe charset, unique by id."""
     base = re.sub(r"[^A-Za-z0-9_.-]+", "-", (server_name or "").strip()).strip("-.") or "server"
     return f"{base[:50]}-{server_id}"
+
+
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)+[A-Za-z0-9-]{2,63}$")
+
+
+def validate_domain(value: str, *, field: str = "domain") -> str:
+    """A bare domain name (no scheme, path or wildcard), lower-cased, IDNs as punycode."""
+    text = (value or "").strip().lower().rstrip(".")
+    try:
+        text = text.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValidationError(f"{field} is not a valid domain name") from exc
+    if not _DOMAIN_RE.match(text):
+        raise ValidationError(f"{field} must be a domain name such as example.com")
+    return text

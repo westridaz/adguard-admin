@@ -75,11 +75,17 @@ def create_filter(payload: FilterListCreate, _: RequireEditor, session: SessionD
     return fl
 
 
+def _refuse_managed(row) -> None:
+    if row is not None and row.list_id is not None:
+        raise HTTPException(status_code=409, detail="this list belongs to the Lists pages; change it there")
+
+
 @router.patch("/{filter_id}", response_model=FilterListRead)
 def update_filter(filter_id: int, payload: FilterListUpdate, _: RequireEditor, session: SessionDep):
     fl = session.get(FilterList, filter_id)
     if not fl:
         raise HTTPException(status_code=404, detail="Filter list not found")
+    _refuse_managed(fl)
     data = payload.model_dump(exclude_unset=True)
     new_scope = data.get("scope", fl.scope)
     new_zones = data.get("zone_ids", fl.zone_ids)
@@ -108,5 +114,6 @@ def delete_filter(filter_id: int, _: RequireEditor, session: SessionDep):
     fl = session.get(FilterList, filter_id)
     if not fl:
         raise HTTPException(status_code=404, detail="Filter list not found")
+    _refuse_managed(fl)
     session.delete(fl)
     session.commit()

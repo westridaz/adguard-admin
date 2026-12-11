@@ -71,6 +71,19 @@ class Settings(BaseSettings):
     # Loopback port AdGuard serves DNS on when a dnsdist balancer shares its host.
     adguard_colocated_dns_port: int = 5335
 
+    # --- Lists (see app.lists) ---------------------------------------------- #
+    # Master switch for the scheduled refresh of list sources.
+    lists_refresh_enabled: bool = True
+    # Where source domains are kept; empty means a lists/ folder beside the
+    # SQLite database.
+    lists_dir: str = ""
+    # Domains that must never be published, comma separated.
+    exclude_domains: str = ""
+    # Limits for imported (custom) sources.
+    lists_custom_max_domains: int = 1000000
+    lists_custom_max_mib: int = 100
+    lists_custom_timeout_seconds: int = 120
+
     # --- Syncing (see app.sync and docs/configuration.md#syncing) ----------- #
     # Changes made here are pushed to the affected servers straight away, in
     # the background. This waits a moment first so a burst of edits (an
@@ -210,6 +223,20 @@ class Settings(BaseSettings):
 
                 return os.path.join(os.path.dirname(os.path.abspath(path)), "pki")
         return "./pki"
+
+    @property
+    def resolved_lists_dir(self) -> str:
+        """LISTS_DIR, or a `lists/` folder beside the SQLite file, or ./lists."""
+        if self.lists_dir.strip():
+            return self.lists_dir.strip()
+        url = self.database_url
+        if url.startswith("sqlite:///"):
+            path = url[len("sqlite:///"):]
+            if path and path not in (":memory:",):
+                import os
+
+                return os.path.join(os.path.dirname(os.path.abspath(path)), "lists")
+        return "./lists"
 
     @property
     def secure_cookies(self) -> bool:

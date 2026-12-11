@@ -76,6 +76,9 @@ _ADDED_COLUMNS = {
         "stats_snapshot": "JSON",
         "managed_state": "JSON",
     },
+    "filterlist": {
+        "list_id": "INTEGER",
+    },
     "zone": {
         "vip": "TEXT",
         "vip6": "TEXT",

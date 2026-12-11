@@ -1,5 +1,6 @@
 import logging
 import mimetypes
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .config import config_problems, settings
 from .database import engine, init_db
+from .lists import engine as lists_engine
 from .deps import CurrentUser
 from .models import Agent, DNSRecord, LoadBalancer, Role, Server, SyncStatus, User, Zone
 from .oidc import oidc_configured
@@ -22,6 +24,7 @@ from .routers import (
     filters,
     forward_zones,
     ha_compat,
+    lists as lists_router,
     loadbalancers,
     managed_clients,
     metrics,
@@ -173,12 +176,16 @@ async def lifespan(app: FastAPI):
     log_ha_compat_configuration()
     log_oidc_configuration()
     init_db()
+    with Session(engine) as _s:
+        lists_engine.ensure_defaults(_s)
     bootstrap_admin()
     prepare_pki()
     sync_manager.start()
     update_manager.start()
+    lists_task = asyncio.create_task(lists_engine.refresh_loop())
     logger.info("AdGuard Admin started")
     yield
+    lists_task.cancel()
     await update_manager.stop()
     await sync_manager.stop()
 
@@ -266,6 +273,8 @@ app.include_router(metrics.prom_router)
 app.include_router(upstreams.router)
 app.include_router(forward_zones.router)
 app.include_router(filters.router)
+app.include_router(lists_router.router)
+app.include_router(lists_router.public_router)
 app.include_router(blocked_services.router)
 app.include_router(settings_profiles.router)
 app.include_router(managed_clients.router)

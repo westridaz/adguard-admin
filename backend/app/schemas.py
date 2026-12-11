@@ -31,6 +31,7 @@ from .models import (
     ProvisionStatus,
     RecordScope,
     Role,
+    SourceKind,
     SyncStatus,
     UpdateState,
 )
@@ -880,3 +881,106 @@ class LbBackendUpdate(BaseModel):
 class LoadBalancerState(BaseModel):
     dnsdist: Optional[dict] = None
     keepalived: Optional[dict] = None
+
+
+# ---- Lists: sources, lists and hand-added domains ----
+class ListSourceRead(BaseModel):
+    id: int
+    key: str
+    name: str
+    kind: SourceKind
+    url: str
+    format: str
+    role: FilterKind
+    enabled: bool
+    interval_hours: int
+    domain_count: int
+    last_attempt_at: Optional[datetime]
+    last_ok_at: Optional[datetime]
+    last_error: Optional[str]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ListSourceCreate(BaseModel):
+    name: str
+    url: str
+    format: str = "auto"
+    enabled: bool = True
+    interval_hours: int = 24
+
+
+class ListSourceUpdate(BaseModel):
+    name: Optional[str] = None
+    url: Optional[str] = None
+    format: Optional[str] = None
+    enabled: Optional[bool] = None
+    interval_hours: Optional[int] = None
+
+
+class ListEventRead(BaseModel):
+    id: int
+    at: datetime
+    ok: bool
+    message: str
+    added: Optional[int]
+    removed: Optional[int]
+    total: Optional[int]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DomainListRead(BaseModel):
+    id: int
+    slug: str
+    name: str
+    description: str
+    kind: FilterKind
+    source_ids: list[int]
+    include_local: bool
+    builtin: bool
+    enabled: bool
+    scope: ConfigScope
+    zone_ids: list[int]
+    server_id: Optional[int]
+    url: str
+    domains: Optional[int] = None
+
+
+class DomainListCreate(BaseModel):
+    name: str
+    description: str = ""
+    kind: FilterKind = FilterKind.blocklist
+    source_ids: list[int] = []
+    include_local: bool = False
+    enabled: bool = False
+    scope: ConfigScope = ConfigScope.global_
+    zone_ids: list[int] = []
+    server_id: Optional[int] = None
+
+
+class DomainListUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    source_ids: Optional[list[int]] = None
+    include_local: Optional[bool] = None
+    enabled: Optional[bool] = None
+    scope: Optional[ConfigScope] = None
+    zone_ids: Optional[list[int]] = None
+    server_id: Optional[int] = None
+
+
+class LocalEntryRead(BaseModel):
+    id: int
+    kind: FilterKind
+    domain: str
+    note: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LocalEntryCreate(BaseModel):
+    kind: FilterKind = FilterKind.blocklist
+    domain: str
+    note: str = ""

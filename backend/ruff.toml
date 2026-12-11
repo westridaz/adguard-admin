@@ -1,0 +1,4 @@
+# The scrapers are ported unchanged from the FourNine dashboard and keep its
+# compact style (several statements per line); only that file is exempt.
+[lint.per-file-ignores]
+"app/lists/scrapers.py" = ["E701", "E702", "E401", "E741", "E731", "E501"]
