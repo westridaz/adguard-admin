@@ -359,9 +359,11 @@ def test_default_lists_come_first(client, editor_headers, session):
     from app.models import DomainList
     client.post("/api/lists", json={"name": "Aardvark", "kind": "blocklist"}, headers=editor_headers)
     session.add(DomainList(slug="zz-default", name="Zeta default", kind="blocklist", builtin=True))
+    session.add(DomainList(slug="managed-blocklist", name="Managed Blocklist", kind="blocklist"))
+    session.add(DomainList(slug="block-all", name="Block All", kind="blocklist"))
     session.commit()
     names = [x["name"] for x in client.get("/api/lists?kind=blocklist", headers=editor_headers).json()]
-    assert names == ["Zeta default", "Aardvark"]
+    assert names == ["Block All", "Managed Blocklist", "Zeta default", "Aardvark"]
 
 
 def test_domain_lookup_browse_export(client, editor_headers, seeded):

@@ -30,6 +30,7 @@ router = APIRouter(prefix="/api/lists", tags=["lists"])
 public_router = APIRouter(tags=["lists"])
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
+_DEFAULT_SLUGS = ["block-all", "managed-blocklist", "allow-all", "managed-allowlist"]
 _count_cache: dict[int, tuple[tuple, int]] = {}
 
 
@@ -88,10 +89,17 @@ def _count(session: Session, dl: DomainList) -> int:
 # --------------------------------------------------------------------------- #
 @router.get("", response_model=list[DomainListRead])
 def list_lists(_: CurrentUser, session: SessionDep, kind: FilterKind | None = Query(default=None)):
-    stmt = select(DomainList).order_by(DomainList.builtin.desc(), func.lower(DomainList.name), DomainList.id)
+    stmt = select(DomainList)
     if kind is not None:
         stmt = stmt.where(DomainList.kind == kind)
-    return [_read(session, d, True) for d in session.exec(stmt).all()]
+    rows = session.exec(stmt).all()
+    # The default lists first, in a fixed order; everything else A to Z.
+    rows.sort(key=lambda d: (
+        0 if d.slug in _DEFAULT_SLUGS or d.builtin else 1,
+        _DEFAULT_SLUGS.index(d.slug) if d.slug in _DEFAULT_SLUGS else len(_DEFAULT_SLUGS),
+        d.name.lower(), d.id,
+    ))
+    return [_read(session, d, True) for d in rows]
 
 
 def _check_sources(session: Session, ids: list[int], kind: FilterKind) -> list[int]:
