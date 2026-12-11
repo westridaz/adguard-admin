@@ -84,7 +84,9 @@ onMounted(async () => {
     refresh()
   })
   await refresh()
-  timer = setInterval(refresh, 60000)
+  // Numbers only change when the server samples (every sync pass), so polling
+  // faster than that is wasted; 15 s keeps up with a short SYNC_INTERVAL_SECONDS.
+  timer = setInterval(() => { if (!document.hidden) refresh() }, 15000)
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
