@@ -762,3 +762,7 @@ a.stat-tile:hover { background: var(--hover); }
 .source-pick label:hover { background: var(--bg); }
 .source-pick input { width: auto; flex: none; }
 .source-pick .source-name { flex: 1; min-width: 0; }
+
+.list-url { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
+.list-url .mono { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.list-url .btn { flex: none; }

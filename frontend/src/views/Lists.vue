@@ -98,6 +98,10 @@ async function toggle(l) {
   try { await api.patch(`/lists/${l.id}`, { enabled: !l.enabled }); await load() }
   catch (e) { error.value = e.response?.data?.detail || 'Could not change the list' }
 }
+const copiedId = ref(null)
+async function copyRow(l) {
+  try { await navigator.clipboard.writeText(l.url); copiedId.value = l.id; setTimeout(() => { copiedId.value = null }, 1500) } catch { /* clipboard blocked */ }
+}
 async function copyUrl(url) {
   try { await navigator.clipboard.writeText(url); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* clipboard blocked */ }
 }
@@ -141,6 +145,10 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
             <td class="c-host" data-label="List">
               <strong>{{ l.name }}</strong>
               <div v-if="l.description" class="muted">{{ l.description }}</div>
+              <div class="list-url">
+                <span class="mono" :title="l.url">{{ l.url }}</span>
+                <button class="btn btn-sm" type="button" @click="copyRow(l)">{{ copiedId === l.id ? 'Copied' : 'Copy address' }}</button>
+              </div>
             </td>
             <td data-label="Sources">
               <div class="badges">
@@ -235,6 +243,7 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
       <label for="l-local" style="margin:0">Include my own domains</label>
     </div>
 
+    <p v-if="!editing" class="hint" style="margin-top:0">The address servers fetch appears in the list as soon as you save.</p>
     <div v-if="editing" class="form-row">
       <label>Address servers fetch</label>
       <div class="flex" style="gap:8px">
