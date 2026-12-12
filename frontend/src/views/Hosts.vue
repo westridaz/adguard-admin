@@ -5,6 +5,7 @@ import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import ActionMenu from '../components/ActionMenu.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import { t, localeTag } from '../i18n'
 
 const auth = useAuth()
 const agents = ref([])
@@ -31,7 +32,7 @@ const restarting = ref(false)
 
 const SERVICES = ['agent', 'adguard', 'dnsdist', 'keepalived']
 
-const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || 'Unzoned'
+const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || t('Unzoned')
 
 const sorted = computed(() =>
   [...agents.value].sort((a, b) => zoneName(a.zone_id).localeCompare(zoneName(b.zone_id)) || a.name.localeCompare(b.name))
@@ -84,7 +85,7 @@ function serviceState(a, name) {
   return s
 }
 
-function fmt(d) { return d ? new Date(d).toLocaleString() : '—' }
+function fmt(d) { return d ? new Date(d).toLocaleString(localeTag()) : '—' }
 
 // ---- actions ---------------------------------------------------------------
 async function refresh(a) {
@@ -93,9 +94,9 @@ async function refresh(a) {
   try {
     const { data } = await api.post(`/agents/${a.id}/refresh`)
     agents.value = agents.value.map((x) => (x.id === a.id ? data : x))
-    msg.value = `${data.name}: refreshed.`
+    msg.value = t('{name}: refreshed.', { name: data.name })
   } catch (e) {
-    error.value = `${a.name}: ${e.response?.data?.detail || 'refresh failed'}`
+    error.value = `${a.name}: ${e.response?.data?.detail || t('refresh failed')}`
   } finally {
     busyId.value = null
   }
@@ -119,7 +120,7 @@ async function fetchLogs() {
     })
     logs.value = data.lines || []
   } catch (e) {
-    logsError.value = e.response?.data?.detail || 'Could not read logs'
+    logsError.value = e.response?.data?.detail || t('Could not read logs')
   } finally {
     logsLoading.value = false
   }
@@ -135,43 +136,45 @@ async function runRestart() {
   error.value = ''
   try {
     const { data } = await api.post(`/agents/${restartTarget.value.id}/services/${restartService.value}/restart`)
-    msg.value = `${restartTarget.value.name}: ${restartService.value} restarted${data.message ? ' — ' + data.message : ''}.`
+    msg.value = t('{name}: {service} restarted', { name: restartTarget.value.name, service: restartService.value }) + (data.message ? ' — ' + data.message : '') + '.'
     restartTarget.value = null
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Restart failed'
+    error.value = e.response?.data?.detail || t('Restart failed')
   } finally {
     restarting.value = false
   }
 }
 
 async function updateAgent(a) {
-  const target = manifest.value?.version ? ` to ${manifest.value.version}` : ''
-  if (!confirm(`Update the agent on ${a.name}${target}? The agent restarts; AdGuard and the balancer keep running.`)) return
+  const ver = manifest.value?.version
+  const q = ver ? t('Update the agent on {name} to {version}? The agent restarts; AdGuard and the balancer keep running.', { name: a.name, version: ver })
+              : t('Update the agent on {name}? The agent restarts; AdGuard and the balancer keep running.', { name: a.name })
+  if (!confirm(q)) return
   busyId.value = a.id
   error.value = ''
   try {
     const { data } = await api.post(`/agents/${a.id}/update`)
     agents.value = agents.value.map((x) => (x.id === a.id ? data : x))
     msg.value = data.update_available
-      ? `${data.name}: agent update started — it restarts and reports its new version on the next refresh.`
-      : `${data.name}: the agent is already on the version this app ships.`
+      ? t('{name}: agent update started — it restarts and reports its new version on the next refresh.', { name: data.name })
+      : t('{name}: the agent is already on the version this app ships.', { name: data.name })
   } catch (e) {
-    error.value = `${a.name}: ${e.response?.data?.detail || 'agent update failed'}`
+    error.value = `${a.name}: ${e.response?.data?.detail || t('agent update failed')}`
   } finally {
     busyId.value = null
   }
 }
 
 async function renewCert(a) {
-  if (!confirm(`Issue a new certificate for ${a.name}? The agent swaps it live; nothing restarts.`)) return
+  if (!confirm(t('Issue a new certificate for {name}? The agent swaps it live; nothing restarts.', { name: a.name }))) return
   busyId.value = a.id
   error.value = ''
   try {
     const { data } = await api.post(`/agents/${a.id}/renew-cert`)
     agents.value = agents.value.map((x) => (x.id === a.id ? data : x))
-    msg.value = `${data.name}: certificate renewed, valid until ${fmt(data.cert_not_after)}.`
+    msg.value = t('{name}: certificate renewed, valid until {date}.', { name: data.name, date: fmt(data.cert_not_after) })
   } catch (e) {
-    error.value = `${a.name}: ${e.response?.data?.detail || 'renewal failed'}`
+    error.value = `${a.name}: ${e.response?.data?.detail || t('renewal failed')}`
   } finally {
     busyId.value = null
   }
@@ -179,17 +182,17 @@ async function renewCert(a) {
 
 async function remove(a) {
   const refs = (a.server_ids?.length || 0) + (a.load_balancer_ids?.length || 0)
-  if (!confirm(`Delete host "${a.name}"? The agent on the box keeps running; this only forgets it here.`)) return
+  if (!confirm(t('Delete host "{name}"? The agent on the box keeps running; this only forgets it here.', { name: a.name }))) return
   try {
     await api.delete(`/agents/${a.id}`)
     await load()
   } catch (e) {
     if (e.response?.status === 409) {
-      if (!confirm(`${a.name} still has ${refs || 'linked'} server(s)/balancer(s). Detach them and delete anyway?`)) return
+      if (!confirm(t('{name} still has {n} server(s)/balancer(s). Detach them and delete anyway?', { name: a.name, n: refs || t('linked') }))) return
       try { await api.delete(`/agents/${a.id}`, { params: { force: true } }); await load() }
-      catch (e2) { error.value = e2.response?.data?.detail || 'Delete failed' }
+      catch (e2) { error.value = e2.response?.data?.detail || t('Delete failed') }
     } else {
-      error.value = e.response?.data?.detail || 'Delete failed'
+      error.value = e.response?.data?.detail || t('Delete failed')
     }
   }
 }
@@ -199,15 +202,15 @@ onMounted(() => { load(); loadManifest() })
 
 <template>
   <div class="topbar">
-    <h1>Hosts</h1>
+    <h1>{{ t('Hosts') }}</h1>
     <div class="flex" style="gap:12px;align-items:center">
-      <span v-if="manifest && manifest.version" class="muted" title="Agent build served to new and updating hosts">
-        Agent available: <span class="mono">{{ manifest.version }}</span>
+      <span v-if="manifest && manifest.version" class="muted" :title="t('Agent build served to new and updating hosts')">
+        {{ t('Agent available:') }} <span class="mono">{{ manifest.version }}</span>
       </span>
-      <span v-else-if="manifest === false" class="muted" title="AGENT_BIN_DIR is empty on this control plane">
-        No agent build on this control plane
+      <span v-else-if="manifest === false" class="muted" :title="t('AGENT_BIN_DIR is empty on this control plane')">
+        {{ t('No agent build on this control plane') }}
       </span>
-      <router-link v-if="auth.isEditor" class="btn btn-primary" to="/provision">+ Provision a host</router-link>
+      <router-link v-if="auth.isEditor" class="btn btn-primary" to="/provision">{{ t('+ Provision a host') }}</router-link>
     </div>
   </div>
   <div class="content">
@@ -216,85 +219,85 @@ onMounted(() => { load(); loadManifest() })
     <div class="card">
       <table class="stack">
         <thead><tr>
-          <th>Status</th><th>Host</th><th>Zone</th><th>Roles</th><th>Agent</th>
-          <th>Load</th><th>Memory</th><th>Disk</th><th>Certificate</th><th>Last seen</th><th></th>
+          <th>{{ t('Status') }}</th><th>{{ t('Host') }}</th><th>{{ t('Zone') }}</th><th>{{ t('Roles') }}</th><th>{{ t('Agent') }}</th>
+          <th>{{ t('Load') }}</th><th>{{ t('Memory') }}</th><th>{{ t('Disk') }}</th><th>{{ t('Certificate') }}</th><th>{{ t('Last seen') }}</th><th></th>
         </tr></thead>
         <tbody>
           <tr v-for="a in sorted" :key="a.id">
-            <td class="c-status" data-label="Status"><span class="badge" :class="a.status"><span class="dot"></span>{{ a.status }}</span></td>
-            <td class="c-host" data-label="Host">
+            <td class="c-status" :data-label="t('Status')"><span class="badge" :class="a.status"><span class="dot"></span>{{ t(a.status) }}</span></td>
+            <td class="c-host" :data-label="t('Host')">
               <strong>{{ a.name }}</strong>
               <div class="muted mono">{{ a.address }}:{{ a.port }}<span v-if="a.hostname && a.hostname !== a.name"> · {{ a.hostname }}</span></div>
               <div v-if="a.last_error" class="hint" style="color:var(--red)">{{ a.last_error }}</div>
             </td>
-            <td data-label="Zone"><ZoneBadge :id="a.zone_id" :label="zoneName(a.zone_id)" /></td>
-            <td data-label="Roles">
+            <td :data-label="t('Zone')"><ZoneBadge :id="a.zone_id" :label="zoneName(a.zone_id)" /></td>
+            <td :data-label="t('Roles')">
               <div class="badges">
                 <span v-for="r in (a.roles || [])" :key="r" class="badge" :class="'role-' + r"
-                      :title="serviceState(a, r) ? (serviceState(a, r).running ? 'running' : 'not running') + (serviceState(a, r).version ? ' · ' + serviceState(a, r).version : '') : ''">
+                      :title="serviceState(a, r) ? (serviceState(a, r).running ? t('running') : t('not running')) + (serviceState(a, r).version ? ' · ' + serviceState(a, r).version : '') : ''">
                   {{ r }}<span v-if="serviceState(a, r) && !serviceState(a, r).running" style="margin-left:4px">⏸</span>
                 </span>
                 <span v-if="!(a.roles || []).length" class="muted">—</span>
               </div>
             </td>
-            <td class="c-agent" data-label="Agent">
+            <td class="c-agent" :data-label="t('Agent')">
               <span class="mono">{{ a.version || '—' }}</span>
               <span v-if="a.update_available" class="badge drift" style="margin-left:6px"
-                    :title="manifest && manifest.version ? `Update available: ${manifest.version}` : 'Update available'">update available</span>
+                    :title="manifest && manifest.version ? t('Update available: {version}', { version: manifest.version }) : t('Update available')">{{ t('update available') }}</span>
               <div class="hint">{{ a.os }}/{{ a.arch }}</div>
               <div v-if="a.update_error" class="hint" style="color:var(--red)">{{ a.update_error }}</div>
-              <div v-else-if="a.update_attempted_at" class="hint">update attempted {{ fmt(a.update_attempted_at) }}</div>
+              <div v-else-if="a.update_attempted_at" class="hint">{{ t('update attempted {date}', { date: fmt(a.update_attempted_at) }) }}</div>
             </td>
-            <td data-label="Load">
+            <td :data-label="t('Load')">
               <span v-if="load1(a) != null">{{ load1(a) }}</span>
               <span v-else class="muted">—</span>
             </td>
-            <td data-label="Memory">
+            <td :data-label="t('Memory')">
               <template v-if="memPct(a) != null">
                 <span class="meter" :class="meterClass(memPct(a))"><span :style="{ width: memPct(a) + '%' }"></span></span>
-                <div class="hint">{{ memPct(a) }}% of {{ gb(a.health.mem.total_bytes) }}</div>
+                <div class="hint">{{ t('{pct}% of {total}', { pct: memPct(a), total: gb(a.health.mem.total_bytes) }) }}</div>
               </template>
               <span v-else class="muted">—</span>
             </td>
-            <td data-label="Disk">
+            <td :data-label="t('Disk')">
               <template v-if="rootDisk(a)">
                 <span class="meter" :class="meterClass(diskPct(rootDisk(a)))"><span :style="{ width: diskPct(rootDisk(a)) + '%' }"></span></span>
-                <div class="hint">{{ gb(rootDisk(a).free_bytes) }} free on {{ rootDisk(a).path }}</div>
+                <div class="hint">{{ t('{free} free on {path}', { free: gb(rootDisk(a).free_bytes), path: rootDisk(a).path }) }}</div>
               </template>
               <span v-else class="muted">—</span>
             </td>
-            <td data-label="Certificate">
-              <span v-if="certDays(a) != null" :class="certClass(a)">{{ certDays(a) < 0 ? 'expired' : certDays(a) + ' d' }}</span>
+            <td :data-label="t('Certificate')">
+              <span v-if="certDays(a) != null" :class="certClass(a)">{{ certDays(a) < 0 ? t('expired') : certDays(a) + ' d' }}</span>
               <span v-else class="muted">—</span>
               <div class="hint">{{ fmt(a.cert_not_after) }}</div>
             </td>
-            <td class="muted" data-label="Last seen">{{ fmt(a.last_seen) }}</td>
+            <td class="muted" :data-label="t('Last seen')">{{ fmt(a.last_seen) }}</td>
             <td class="row-actions">
               <button class="btn btn-sm" :disabled="busyId === a.id" @click="refresh(a)">
                 <span v-if="busyId === a.id" class="spinner" style="border-color:rgba(0,0,0,.2);border-top-color:var(--text)"></span>
-                <span>Refresh</span>
+                <span>{{ t('Refresh') }}</span>
               </button>
               <ActionMenu>
-                <button class="menu-item" @click="openLogs(a)">View logs</button>
+                <button class="menu-item" @click="openLogs(a)">{{ t('View logs') }}</button>
                 <template v-if="auth.isEditor">
-                  <button class="menu-item" @click="openRestart(a)">Restart a service</button>
+                  <button class="menu-item" @click="openRestart(a)">{{ t('Restart a service') }}</button>
                   <button class="menu-item" :disabled="busyId === a.id || manifest === false" @click="updateAgent(a)"
-                          :title="manifest === false ? 'No agent build on this control plane' : 'Replaces the agent binary and restarts it'">
-                    Update agent{{ a.update_available && manifest && manifest.version ? ` to ${manifest.version}` : '' }}
+                          :title="manifest === false ? t('No agent build on this control plane') : t('Replaces the agent binary and restarts it')">
+                    {{ a.update_available && manifest && manifest.version ? t('Update agent to {version}', { version: manifest.version }) : t('Update agent') }}
                   </button>
-                  <button class="menu-item" @click="renewCert(a)">Renew certificate</button>
+                  <button class="menu-item" @click="renewCert(a)">{{ t('Renew certificate') }}</button>
                 </template>
                 <template v-if="auth.isAdmin">
                   <div class="menu-divider"></div>
-                  <button class="menu-item danger" @click="remove(a)">Delete</button>
+                  <button class="menu-item danger" @click="remove(a)">{{ t('Delete') }}</button>
                 </template>
               </ActionMenu>
             </td>
           </tr>
           <tr v-if="!agents.length">
             <td colspan="11" class="empty">
-              No hosts yet. A host appears here once its agent enrolls — generate an install command under
-              <router-link to="/provision">Provisioning</router-link>, run it on the box, and the agent registers itself.
+              {{ t('No hosts yet. A host appears here once its agent enrolls — generate an install command under') }}
+              <router-link to="/provision">{{ t('Provisioning') }}</router-link>{{ t(', run it on the box, and the agent registers itself.') }}
             </td>
           </tr>
         </tbody>
@@ -302,44 +305,43 @@ onMounted(() => { load(); loadManifest() })
     </div>
   </div>
 
-  <Modal v-if="logsTarget" size="lg" :title="`Logs — ${logsTarget.name}`" @close="logsTarget = null">
+  <Modal v-if="logsTarget" size="lg" :title="t('Logs — {name}', { name: logsTarget.name })" @close="logsTarget = null">
     <div class="flex" style="gap:10px;margin-bottom:12px">
       <select v-model="logsService" style="width:auto" @change="fetchLogs">
         <option v-for="s in SERVICES" :key="s" :value="s">{{ s }}</option>
       </select>
       <select v-model.number="logsLines" style="width:auto" @change="fetchLogs">
-        <option :value="100">100 lines</option>
-        <option :value="200">200 lines</option>
-        <option :value="500">500 lines</option>
-        <option :value="2000">2000 lines</option>
+        <option :value="100">{{ t('100 lines') }}</option>
+        <option :value="200">{{ t('200 lines') }}</option>
+        <option :value="500">{{ t('500 lines') }}</option>
+        <option :value="2000">{{ t('2000 lines') }}</option>
       </select>
-      <button class="btn btn-sm" :disabled="logsLoading" @click="fetchLogs">{{ logsLoading ? 'Loading…' : 'Reload' }}</button>
+      <button class="btn btn-sm" :disabled="logsLoading" @click="fetchLogs">{{ logsLoading ? t('Loading…') : t('Reload') }}</button>
     </div>
     <div v-if="logsError" class="alert alert-error">{{ logsError }}</div>
-    <pre v-else-if="logs" class="log-box mono">{{ logs.length ? logs.join('\n') : '(no output)' }}</pre>
-    <div v-else class="muted">Loading…</div>
+    <pre v-else-if="logs" class="log-box mono">{{ logs.length ? logs.join('\n') : t('(no output)') }}</pre>
+    <div v-else class="muted">{{ t('Loading…') }}</div>
     <template #footer>
-      <button class="btn btn-primary" @click="logsTarget = null">Close</button>
+      <button class="btn btn-primary" @click="logsTarget = null">{{ t('Close') }}</button>
     </template>
   </Modal>
 
-  <Modal v-if="restartTarget" :title="`Restart a service on ${restartTarget.name}`" @close="restartTarget = null">
+  <Modal v-if="restartTarget" :title="t('Restart a service on {name}', { name: restartTarget.name })" @close="restartTarget = null">
     <div class="form-row">
-      <label>Service</label>
+      <label>{{ t('Service') }}</label>
       <select v-model="restartService">
         <option value="adguard">AdGuard Home</option>
-        <option value="dnsdist">dnsdist (load balancer)</option>
-        <option value="keepalived">keepalived (virtual IP)</option>
+        <option value="dnsdist">{{ t('dnsdist (load balancer)') }}</option>
+        <option value="keepalived">{{ t('keepalived (virtual IP)') }}</option>
       </select>
       <div class="hint">
-        Restarting AdGuard Home or dnsdist briefly stops DNS on this host. Behind a VIP the other
-        balancer takes over; a lone host will drop queries for a second or two.
+        {{ t('Restarting AdGuard Home or dnsdist briefly stops DNS on this host. Behind a VIP the other balancer takes over; a lone host will drop queries for a second or two.') }}
       </div>
     </div>
     <template #footer>
-      <button class="btn" @click="restartTarget = null">Cancel</button>
+      <button class="btn" @click="restartTarget = null">{{ t('Cancel') }}</button>
       <button class="btn btn-danger" :disabled="restarting" @click="runRestart">
-        <span v-if="restarting" class="spinner"></span><span>Restart</span>
+        <span v-if="restarting" class="spinner"></span><span>{{ t('Restart') }}</span>
       </button>
     </template>
   </Modal>
