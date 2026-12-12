@@ -149,12 +149,16 @@ def zone_vip6_address(zone: Zone | None) -> str | None:
     return zone.vip6.split("/", 1)[0]
 
 
-def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs: bool = False) -> dict:
+def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs: bool = False,
+                 password_hash: str | None = None) -> dict:
     """The AdGuard role spec for a server that lives on an agent.
 
     `colocated`: a dnsdist balancer shares the host, so AdGuard moves to
     loopback:5335. `ipvs`: the zone balances with IPVS direct routing, so
     AdGuard must answer on :53 for the VIP's packets, whatever its own setting.
+    `password_hash`: the bcrypt hash of `password` once the operator chose their
+    own; the agent writes it into AdGuard's config when the login is rejected.
+    Left out of the spec otherwise, so untouched hosts keep their spec hash.
     """
     if ipvs:
         dns_bind = ["0.0.0.0"]
@@ -165,7 +169,7 @@ def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs:
     else:
         dns_bind = ["0.0.0.0"]
         dns_port = int(server.dns_port or 53)
-    return {
+    spec = {
         "enabled": bool(server.enabled),
         "install_method": (server.install_method or InstallMethod.docker).value,
         "image": settings.adguard_image,
@@ -181,6 +185,9 @@ def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs:
         "admin_username": server.username or "admin",
         "admin_password": password or "",
     }
+    if password_hash:
+        spec["admin_password_hash"] = password_hash
+    return spec
 
 
 @dataclass
@@ -443,6 +450,9 @@ class AgentPlan:
     update_attempted_at: datetime | None = None
     # servers on this host: (server_id, spec)
     adguard: list[tuple[int, dict]] = field(default_factory=list)
+    # server_id -> spec hash, for servers whose password change is waiting for
+    # the host to apply it (the spec in `adguard` then carries the new login)
+    pending_password: dict[int, str] = field(default_factory=dict)
     # ipvs_backend spec when this host's AdGuard is a direct-routing backend
     ipvs_backend: dict | None = None
 
@@ -456,6 +466,8 @@ class AgentOutcome:
     info: dict | None = None
     health: dict | None = None
     adguard_status: dict[int, dict] = field(default_factory=dict)
+    # servers whose pending password change the host has applied
+    password_applied: set[int] = field(default_factory=set)
     ipvs_backend_status: dict | None = None
     renewed_cert: str | None = None
     # Set when a self-update was requested this pass (success or refusal).
@@ -476,10 +488,15 @@ def _agent_plan(session: Session, agent_id: int) -> AgentPlan | None:
     for s in session.exec(select(Server).where(Server.agent_id == agent.id)).all():
         zone = session.get(Zone, s.zone_id) if s.zone_id is not None else None
         ipvs = zone_mode(session, s.zone_id) == LbMode.ipvs and zone_has_vip(zone)
-        plan.adguard.append((
-            s.id,
-            adguard_spec(s, colocated=colocated, password=decrypt_secret(s.password_enc), ipvs=ipvs),
-        ))
+        pending = bool(s.password_next_enc and s.password_next_hash)
+        spec = adguard_spec(
+            s, colocated=colocated, ipvs=ipvs,
+            password=decrypt_secret(s.password_next_enc if pending else s.password_enc),
+            password_hash=s.password_next_hash if pending else s.password_hash,
+        )
+        plan.adguard.append((s.id, spec))
+        if pending:
+            plan.pending_password[s.id] = spec_hash(spec)
         if ipvs and s.enabled:
             plan.ipvs_backend = ipvs_backend_spec(zone, enabled=True)
     return plan
@@ -568,6 +585,13 @@ async def _run_agent_plan(plan: AgentPlan) -> AgentOutcome:
                 outcome.adguard_status[server_id] = await client.get_role("adguard")
             except AgentError as exc:
                 outcome.adguard_status[server_id] = {"state": "error", "message": str(exc)}
+            status = outcome.adguard_status[server_id]
+            if (
+                server_id in plan.pending_password
+                and status.get("state") == "ready"
+                and status.get("applied_hash") == want
+            ):
+                outcome.password_applied.add(server_id)
         # Direct-routing backend prep: VIP on loopback plus ARP sysctls. Stood
         # down when the zone is no longer in ipvs mode.
         if plan.ipvs_backend is not None:
@@ -633,6 +657,14 @@ def _record_agent(outcome: AgentOutcome) -> None:
                 status = dict(status)
                 status["ipvs_backend"] = outcome.ipvs_backend_status
             server.agent_state = status
+            if server_id in outcome.password_applied and server.password_next_enc:
+                # The host confirmed the new login: from now on the app uses it.
+                server.password_enc = server.password_next_enc
+                server.password_hash = server.password_next_hash
+                server.password_next_enc = None
+                server.password_next_hash = None
+                server.cooldown_until = None
+                logger.info("password change applied on server %r (id=%s)", server.name, server.id)
             if status.get("state") != "ready":
                 server.status = SyncStatus.provisioning
                 server.in_sync = False
@@ -648,6 +680,26 @@ def _record_agent(outcome: AgentOutcome) -> None:
                 server.last_error = f"Agent unreachable: {outcome.error}"
                 session.add(server)
         session.commit()
+
+
+async def apply_password_change(server_id: int, *, attempts: int = 30, delay: float = 4.0) -> None:
+    """Push a pending password change to the host and wait for it to land.
+
+    The periodic reconcile would pick it up too; this just makes the switch
+    prompt, so the app is not left calling AdGuard with the old login for long
+    after the host has changed it.
+    """
+    for _ in range(attempts):
+        with Session(engine) as session:
+            server = session.get(Server, server_id)
+            if server is None or server.agent_id is None or not server.password_next_enc:
+                return
+            agent_id = server.agent_id
+        try:
+            await reconcile_agent(agent_id)
+        except Exception:  # noqa: BLE001 - the periodic pass retries
+            logger.exception("password change reconcile for server %s failed", server_id)
+        await asyncio.sleep(delay)
 
 
 async def update_agent_now(agent_id: int) -> AgentOutcome | None:

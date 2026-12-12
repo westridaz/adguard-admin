@@ -44,8 +44,10 @@ the box.
    reconciliation engine starts pushing your records and settings to it.
 
 Nothing else is fetched or executed from a token URL. The AdGuard admin password
-the control plane generated for the host travels only inside the mutual-TLS
-channel to the agent, and the private key never leaves the box.
+for the host (generated, or the one you typed into **AdGuard admin password** when
+creating the token) travels only inside the mutual-TLS channel to the agent, and
+the private key never leaves the box. To change it afterwards, edit the server; see
+[Servers](servers.md#choosing-the-adguard-password-on-a-managed-host).
 
 ## Tokens
 

@@ -153,6 +153,14 @@ class Server(SQLModel, table=True):
     url: str                                   # e.g. http://10.0.0.2:3000
     username: Optional[str] = None             # AdGuard Home admin user
     password_enc: Optional[str] = None         # Fernet-encrypted password
+    # Agent-managed hosts: the bcrypt hash of the password the agent writes into
+    # AdGuardHome.yaml, set once the operator has chosen their own password.
+    password_hash: Optional[str] = None
+    # A password change the agent has not confirmed yet. The app keeps using
+    # `password_enc` until the host reports it applied, so a failed change
+    # cannot lock the app out of the instance.
+    password_next_enc: Optional[str] = None
+    password_next_hash: Optional[str] = None
     zone_id: Optional[int] = Field(default=None, foreign_key="zone.id", index=True)
     enabled: bool = True
     # Whether to remove un-managed rewrites on this server during reconcile.

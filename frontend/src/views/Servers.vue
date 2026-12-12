@@ -130,7 +130,7 @@ function openCreate() {
 }
 function openEdit(s) {
   editing.value = s
-  form.value = { name: s.name, url: s.url, username: s.username || '', password: '', zone_id: s.zone_id,
+  form.value = { name: s.name, url: s.url, username: s.username || '', password: '', password2: '', zone_id: s.zone_id,
                  enabled: s.enabled, prune: s.prune, manage_upstreams: s.manage_upstreams,
                  manage_filtering: s.manage_filtering, manage_settings: s.manage_settings,
                  manage_clients: s.manage_clients, manage_dhcp: s.manage_dhcp, auto_update: s.auto_update,
@@ -150,11 +150,19 @@ async function save() {
   const settingsScopeChoice = payload.import_settings_scope
   const filteringScopeChoice = payload.import_filtering_scope
   for (const k of ['import_records', 'import_scope', 'import_settings', 'import_settings_scope', 'import_filtering', 'import_filtering_scope']) delete payload[k]
+  const repeat = payload.password2
+  delete payload.password2
   if (editing.value && !payload.password) delete payload.password // keep existing
+  const changesAgentPassword = !!(payload.agent_id && payload.password)
+  if (changesAgentPassword) {
+    if (payload.password.length < 8) { error.value = 'The password needs at least 8 characters.'; return }
+    if (payload.password !== repeat) { error.value = 'The two passwords do not match.'; return }
+  }
   if (payload.agent_id) {
-    // Agent-managed: the control plane owns the URL and credentials; only the
-    // knobs the agent applies are editable.
-    for (const k of ['url', 'username', 'password']) delete payload[k]
+    // Agent-managed: the control plane owns the URL and the username; the
+    // password may be replaced (the host applies it), and so may the knobs the
+    // agent applies.
+    for (const k of ['url', 'username']) delete payload[k]
   } else {
     delete payload.dns_port
     delete payload.expose_web_ui
@@ -168,6 +176,7 @@ async function save() {
       created = (await api.post('/servers', payload)).data
     }
     showModal.value = false
+    if (changesAgentPassword) msg.value = `${editing.value.name}: the new password is being applied on the host. AdGuard restarts there for a few seconds.`
     const notes = []
     if (created && wantImport) {
       try {
@@ -382,6 +391,10 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
                 <span class="badge" :class="roleClass(roleState(s).state)">{{ roleState(s).state }}</span>
                 <span v-if="roleState(s).message" :style="roleState(s).state === 'error' ? 'color:var(--red)' : ''" style="margin-left:6px">{{ roleState(s).message }}</span>
               </div>
+              <div v-if="s.password_change_pending" class="hint">
+                <span class="badge provisioning">password</span>
+                <span style="margin-left:6px">New password is being applied on the host</span>
+              </div>
               <div v-if="s.last_error" class="hint" style="color:var(--red)">{{ s.last_error }}</div>
               <div v-if="testResult[s.id]" class="hint">
                 <span v-if="testResult[s.id].loading">Testing…</span>
@@ -481,7 +494,7 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
       <input v-model="form.name" placeholder="pi-hole-iot" />
     </div>
     <div v-if="form.agent_id" class="alert alert-success" style="margin-bottom:14px">
-      Managed by the agent on <strong>{{ hostName(editing) }}</strong>. The URL and credentials are owned by
+      Managed by the agent on <strong>{{ hostName(editing) }}</strong>. The URL and username are owned by
       AdGuard Admin and reach the box over mutual TLS; what you change below is pushed to the host as soon as you save.
     </div>
     <div class="form-row">
@@ -494,9 +507,24 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
         <input v-model="form.username" autocomplete="off" :disabled="!!form.agent_id" />
       </div>
       <div class="form-row">
-        <label>AdGuard password</label>
-        <input v-model="form.password" type="password" autocomplete="new-password" :placeholder="editing ? 'unchanged' : ''" :disabled="!!form.agent_id" />
+        <label>{{ form.agent_id ? 'New AdGuard password' : 'AdGuard password' }}</label>
+        <input v-model="form.password" type="password" autocomplete="new-password" :placeholder="editing ? 'unchanged' : ''" />
       </div>
+    </div>
+    <div v-if="form.agent_id && form.password" class="form-grid">
+      <div class="form-row">
+        <label>Repeat new password</label>
+        <input v-model="form.password2" type="password" autocomplete="new-password" />
+      </div>
+      <div class="form-row">
+        <div class="hint" style="margin-top:26px">
+          The agent sets it on the host and restarts AdGuard there, so DNS on this server drops for a few seconds.
+          This app keeps using the old password until the host confirms, so a failed change cannot lock it out.
+        </div>
+      </div>
+    </div>
+    <div v-else-if="form.agent_id && editing?.password_change_pending" class="hint" style="margin-bottom:10px">
+      A password change is waiting for the host to apply it.
     </div>
     <template v-if="form.agent_id">
       <div class="form-grid">

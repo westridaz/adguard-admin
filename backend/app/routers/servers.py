@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 from sqlmodel import select
 
 from ..adguard_client import AdGuardClient, AdGuardError
@@ -9,7 +9,7 @@ from ..agent_client import AgentClient, AgentError
 from ..certs import verify_for
 from ..config import settings
 from ..deps import CurrentUser, RequireAdmin, RequireEditor, SessionDep
-from ..hosts import release_references
+from ..hosts import apply_password_change, release_references
 from ..models import (
     Agent,
     BlockedService,
@@ -26,7 +26,7 @@ from ..models import (
     Zone,
 )
 from ..schemas import ServerCreate, ServerRead, ServerUpdate
-from ..security import decrypt_secret, encrypt_secret
+from ..security import check_adguard_password, decrypt_secret, encrypt_secret, hash_adguard_password
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
 
@@ -109,23 +109,39 @@ def create_server(payload: ServerCreate, _: RequireEditor, session: SessionDep):
 
 
 @router.patch("/{server_id}", response_model=ServerRead)
-def update_server(server_id: int, payload: ServerUpdate, _: RequireEditor, session: SessionDep):
+def update_server(
+    server_id: int, payload: ServerUpdate, _: RequireEditor, session: SessionDep, background: BackgroundTasks,
+):
     server = session.get(Server, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Server not found")
     data = payload.model_dump(exclude_unset=True)
     if "zone_id" in data:
         _validate_zone(session, data["zone_id"])
+    change_password = False
     if server.agent_id is not None:
         # The agent owns the connection and the credentials of a managed host;
         # the operator changes DNS port / web exposure here and the agent applies it.
-        for key in ("url", "username", "password"):
+        for key in ("url", "username"):
             if key in data and data[key] not in (None, ""):
                 raise HTTPException(
                     status_code=400,
                     detail=f"{key} is managed by the host agent and cannot be changed here",
                 )
             data.pop(key, None)
+        # The password is the exception: the operator may choose their own. It is
+        # stored as pending, pushed to the agent, and only becomes the one this
+        # app uses once the host has applied it (see hosts.apply_password_change).
+        new_password = data.pop("password", None)
+        if new_password:
+            try:
+                check_adguard_password(new_password)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if new_password != decrypt_secret(server.password_enc) or server.password_next_enc:
+                server.password_next_enc = encrypt_secret(new_password)
+                server.password_next_hash = hash_adguard_password(new_password)
+                change_password = True
     if "password" in data:
         # Only rotate when a non-empty password is supplied.
         pw = data.pop("password")
@@ -144,6 +160,8 @@ def update_server(server_id: int, payload: ServerUpdate, _: RequireEditor, sessi
     session.add(server)
     session.commit()
     session.refresh(server)
+    if change_password:
+        background.add_task(apply_password_change, server.id)
     return server
 
 

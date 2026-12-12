@@ -52,11 +52,12 @@ func (e *Error) Error() string { return e.Err.Error() }
 // can run it against a temp "executable" and a stub exit.
 type Updater struct {
 	Version      string                 // the running version
-	HTTP         *http.Client           // download client; default 120 s timeout
+	HTTP         *http.Client           // download client; default gives up on silent connections after 20 s
 	Executable   func() (string, error) // default os.Executable
 	UnderSystemd func() bool            // default: INVOCATION_ID is set
 	Exit         func(code int)         // default os.Exit
 	ExitDelay    time.Duration          // default 1 s, so the reply is flushed first
+	RetryDelay   time.Duration          // pause before a download retry; default 3 s
 	// Probe runs a candidate binary's `version` and returns what it prints.
 	// A download whose embedded version is not the one requested is refused,
 	// so a control plane whose manifest disagrees with its binaries cannot
@@ -67,7 +68,11 @@ type Updater struct {
 
 func (u *Updater) defaults() {
 	if u.HTTP == nil {
-		u.HTTP = &http.Client{Timeout: 120 * time.Second}
+		// A connection that goes quiet before the response headers is retried
+		// (see download) instead of holding the update for two minutes.
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.ResponseHeaderTimeout = 20 * time.Second
+		u.HTTP = &http.Client{Transport: tr}
 	}
 	if u.Executable == nil {
 		u.Executable = os.Executable
@@ -119,24 +124,9 @@ func (u *Updater) Apply(ctx context.Context, req Request) (Response, *Error) {
 		return Response{}, &Error{500, fmt.Errorf("locate executable: %w", err)}
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
-	if err != nil {
-		return Response{}, &Error{400, err}
-	}
-	resp, err := u.HTTP.Do(httpReq)
-	if err != nil {
-		return Response{}, &Error{502, fmt.Errorf("download: %w", err)}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Response{}, &Error{502, fmt.Errorf("download: HTTP %d", resp.StatusCode)}
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxSize+1))
-	if err != nil {
-		return Response{}, &Error{502, fmt.Errorf("download: %w", err)}
-	}
-	if len(body) > MaxSize {
-		return Response{}, &Error{502, fmt.Errorf("download exceeds %d bytes", MaxSize)}
+	body, derr := u.download(ctx, req.URL)
+	if derr != nil {
+		return Response{}, derr
 	}
 	sum := sha256.Sum256(body)
 	if got := hex.EncodeToString(sum[:]); got != req.SHA256 {
@@ -183,6 +173,70 @@ func (u *Updater) Apply(ctx context.Context, req Request) (Response, *Error) {
 		u.Logger.Printf("self-update: installed version %s at %s (restarting=%v)", req.Version, exe, out.Restarting)
 	}
 	return out, nil
+}
+
+// downloadAttempts is how many times a download is tried before the update
+// fails; a stalled or reset connection to the control plane is usually a blip.
+const downloadAttempts = 3
+
+// download fetches the binary, retrying transport errors and 5xx answers. A
+// 4xx answer is final.
+func (u *Updater) download(ctx context.Context, rawURL string) ([]byte, *Error) {
+	var last *Error
+	for attempt := 1; attempt <= downloadAttempts; attempt++ {
+		if attempt > 1 {
+			select {
+			case <-ctx.Done():
+				return nil, &Error{502, fmt.Errorf("download: %w", ctx.Err())}
+			case <-time.After(time.Duration(attempt-1) * u.retryDelay()):
+			}
+		}
+		body, retry, err := u.fetchOnce(ctx, rawURL)
+		if err == nil {
+			return body, nil
+		}
+		last = err
+		if !retry {
+			break
+		}
+		if u.Logger != nil {
+			u.Logger.Printf("self-update: download attempt %d/%d failed: %v", attempt, downloadAttempts, err)
+		}
+	}
+	return nil, last
+}
+
+func (u *Updater) retryDelay() time.Duration {
+	if u.RetryDelay > 0 {
+		return u.RetryDelay
+	}
+	return 3 * time.Second
+}
+
+// fetchOnce does one download. retry says whether another attempt may help.
+func (u *Updater) fetchOnce(ctx context.Context, rawURL string) ([]byte, bool, *Error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, false, &Error{400, err}
+	}
+	resp, err := u.HTTP.Do(httpReq)
+	if err != nil {
+		return nil, true, &Error{502, fmt.Errorf("download: %w", err)}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode >= 500, &Error{502, fmt.Errorf("download: HTTP %d", resp.StatusCode)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxSize+1))
+	if err != nil {
+		return nil, true, &Error{502, fmt.Errorf("download: %w", err)}
+	}
+	if len(body) > MaxSize {
+		return nil, false, &Error{502, fmt.Errorf("download exceeds %d bytes", MaxSize)}
+	}
+	return body, false, nil
 }
 
 // ScheduleRestart exits the process after ExitDelay so systemd's Restart=always

@@ -597,3 +597,80 @@ async def test_update_agent_now_reports_refusal(session, zone, fake_agent, shipp
     assert outcome.update_requested and "checksum mismatch" in outcome.update_error
     session.expire_all()
     assert "checksum mismatch" in session.get(Agent, agent.id).update_error
+
+
+# --------------------------------------------------------------------------- #
+# A password the operator chose
+# --------------------------------------------------------------------------- #
+def test_spec_carries_the_password_hash_only_when_there_is_one(session, zone):
+    agent = make_agent(session, zone=zone)
+    server = make_server(session, "dns-a", zone, agent)
+    assert "admin_password_hash" not in hosts.adguard_spec(server, colocated=False, password="pw")
+    spec = hosts.adguard_spec(server, colocated=False, password="pw", password_hash="$2b$10$x")
+    assert spec["admin_password_hash"] == "$2b$10$x"
+
+
+def _start_password_change(session, server, new="my-own-Passw0rd"):
+    from app.security import hash_adguard_password
+
+    server.password_next_enc = encrypt_secret(new)
+    server.password_next_hash = hash_adguard_password(new)
+    session.add(server)
+    session.commit()
+
+
+@pytest.mark.anyio
+async def test_pending_password_is_pushed_and_adopted_only_after_the_host_applies_it(session, zone, fake_agent):
+    agent = make_agent(session, zone=zone)
+    server = make_server(session, "dns-a", zone, agent)
+    _start_password_change(session, server)
+    session.refresh(server)
+    new_hash = server.password_next_hash
+
+    # 1. the host has not applied it: the spec carries the new login, the app keeps the old one
+    fake_agent.roles["adguard"] = {"state": "installing", "message": "setting the AdGuard Home login"}
+    await hosts.reconcile_agent(agent.id)
+    pushed = fake_agent.puts[0][1]
+    assert pushed["admin_password"] == "my-own-Passw0rd" and pushed["admin_password_hash"] == new_hash
+    session.expire_all()
+    row = session.get(Server, server.id)
+    assert decrypt_secret(row.password_enc) == "pw-dns-a" and row.password_next_enc is not None
+
+    # 2. a failure keeps it pending too
+    sent = hosts.spec_hash(pushed)
+    fake_agent.reply_info["desired_hashes"] = {"adguard": sent}
+    fake_agent.roles["adguard"] = {"state": "error", "applied_hash": "old", "message": "boom"}
+    await hosts.reconcile_agent(agent.id)
+    session.expire_all()
+    assert session.get(Server, server.id).password_next_enc is not None
+
+    # 3. applied: the new login becomes the one the app uses
+    fake_agent.roles["adguard"] = {"state": "ready", "applied_hash": sent}
+    await hosts.reconcile_agent(agent.id)
+    session.expire_all()
+    row = session.get(Server, server.id)
+    assert decrypt_secret(row.password_enc) == "my-own-Passw0rd"
+    assert row.password_hash == new_hash
+    assert row.password_next_enc is None and row.password_next_hash is None
+
+    # 4. the spec after the switch is identical, so the host is not asked to converge again
+    fake_agent.puts.clear()
+    await hosts.reconcile_agent(agent.id)
+    assert fake_agent.puts == []
+
+
+@pytest.mark.anyio
+async def test_apply_password_change_stops_once_the_change_is_adopted(session, zone, fake_agent):
+    agent = make_agent(session, zone=zone)
+    server = make_server(session, "dns-a", zone, agent)
+    _start_password_change(session, server)
+    session.refresh(server)
+    spec = hosts.adguard_spec(
+        server, colocated=False, password="my-own-Passw0rd", password_hash=server.password_next_hash,
+    )
+    fake_agent.reply_info["desired_hashes"] = {"adguard": hosts.spec_hash(spec)}
+    fake_agent.roles["adguard"] = {"state": "ready", "applied_hash": hosts.spec_hash(spec)}
+    await hosts.apply_password_change(server.id, attempts=5, delay=0)
+    session.expire_all()
+    assert session.get(Server, server.id).password_next_enc is None
+    assert len([i for i in fake_agent.instances]) == 1  # one pass was enough

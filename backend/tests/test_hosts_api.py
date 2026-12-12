@@ -457,3 +457,85 @@ def test_changing_mode_switches_every_balancer_in_the_zone(client, editor_header
     # and back
     assert client.patch(f"/api/load-balancers/{lb2.id}", json={"mode": "dnsdist"}, headers=editor_headers).status_code == 200
     assert {x["mode"] for x in client.get("/api/load-balancers", headers=editor_headers).json()} == {"dnsdist"}
+
+
+# --------------------------------------------------------------------------- #
+# Choosing the AdGuard login
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def password_push(monkeypatch):
+    """The real push polls the host for minutes; record the request instead."""
+    from app.routers import servers as servers_router
+
+    pushed: list[int] = []
+
+    async def fake(server_id, **kw):
+        pushed.append(server_id)
+
+    monkeypatch.setattr(servers_router, "apply_password_change", fake)
+    return pushed
+
+
+def test_managed_server_password_is_stored_as_pending_and_pushed(
+    client, editor_headers, session, zone, password_push
+):
+    import bcrypt
+
+    from app.security import decrypt_secret
+
+    agent = make_agent(session, zone=zone)
+    s = make_server(session, "dns-a", zone, agent)
+    r = client.patch(f"/api/servers/{s.id}", json={"password": "my-own-Passw0rd"}, headers=editor_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["password_change_pending"] is True
+    assert "my-own-Passw0rd" not in r.text and "password_next" not in r.text and "password_hash" not in r.text
+    assert password_push == [s.id]
+    session.expire_all()
+    row = session.get(Server, s.id)
+    # the app keeps using the old login until the host confirms
+    assert decrypt_secret(row.password_enc) == "pw-dns-a"
+    assert decrypt_secret(row.password_next_enc) == "my-own-Passw0rd"
+    assert row.password_next_hash.startswith("$2") and len(row.password_next_hash) == 60
+    assert bcrypt.checkpw(b"my-own-Passw0rd", row.password_next_hash.encode())
+
+
+def test_managed_server_password_is_validated(client, editor_headers, session, zone, password_push):
+    agent = make_agent(session, zone=zone)
+    s = make_server(session, "dns-a", zone, agent)
+    for bad in ("short", "x" * 73, " leading-space-1"):
+        r = client.patch(f"/api/servers/{s.id}", json={"password": bad}, headers=editor_headers)
+        assert r.status_code == 400, bad
+    # url and username stay owned by the agent
+    assert client.patch(f"/api/servers/{s.id}", json={"username": "root"}, headers=editor_headers).status_code == 400
+    assert client.patch(f"/api/servers/{s.id}", json={"url": "http://x:3000"}, headers=editor_headers).status_code == 400
+    # an empty password means "keep it", and the current password again is a no-op
+    assert client.patch(f"/api/servers/{s.id}", json={"password": ""}, headers=editor_headers).status_code == 200
+    r = client.patch(f"/api/servers/{s.id}", json={"password": "pw-dns-a"}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["password_change_pending"] is False
+    assert password_push == []
+
+
+def test_viewer_cannot_change_a_managed_password(client, viewer_headers, session, zone, password_push):
+    agent = make_agent(session, zone=zone)
+    s = make_server(session, "dns-a", zone, agent)
+    r = client.patch(f"/api/servers/{s.id}", json={"password": "my-own-Passw0rd"}, headers=viewer_headers)
+    assert r.status_code == 403 and password_push == []
+
+
+def test_provision_token_can_carry_the_admin_password(client, editor_headers, session, zone):
+    from app.models import ProvisioningToken
+    from app.security import decrypt_secret
+
+    r = client.post("/api/provision/tokens", json={"name": "a", "admin_password": "chosen-Passw0rd"}, headers=editor_headers)
+    assert r.status_code == 200
+    assert "chosen-Passw0rd" not in r.text
+    t = session.exec(__import__("sqlmodel").select(ProvisioningToken)).one()
+    assert decrypt_secret(t.admin_password_enc) == "chosen-Passw0rd"
+    # without one, a random password is generated as before
+    r = client.post("/api/provision/tokens", json={"name": "b"}, headers=editor_headers)
+    assert r.status_code == 200
+    rows = session.exec(__import__("sqlmodel").select(ProvisioningToken)).all()
+    other = [x for x in rows if x.name == "b"][0]
+    assert len(decrypt_secret(other.admin_password_enc)) >= 18
+    assert client.post("/api/provision/tokens", json={"name": "c", "admin_password": "short"}, headers=editor_headers).status_code == 422

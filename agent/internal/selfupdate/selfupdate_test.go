@@ -152,3 +152,40 @@ func TestApplyRefusesBinaryWhoseVersionDiffers(t *testing.T) {
 		t.Fatalf("expected a 409 for a binary that does not run, got %v", uerr)
 	}
 }
+
+func TestDownloadRetriesAServerError(t *testing.T) {
+	payload := []byte("new binary")
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer ts.Close()
+	u := &Updater{HTTP: ts.Client(), RetryDelay: time.Millisecond}
+	u.defaults()
+	body, err := u.download(context.Background(), ts.URL)
+	if err != nil {
+		t.Fatalf("download failed: %v", err)
+	}
+	if string(body) != string(payload) || calls != 3 {
+		t.Fatalf("body %q after %d calls", body, calls)
+	}
+}
+
+func TestDownloadDoesNotRetryA404(t *testing.T) {
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer ts.Close()
+	u := &Updater{HTTP: ts.Client(), RetryDelay: time.Millisecond}
+	u.defaults()
+	if _, err := u.download(context.Background(), ts.URL); err == nil || calls != 1 {
+		t.Fatalf("err=%v calls=%d", err, calls)
+	}
+}

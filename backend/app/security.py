@@ -42,6 +42,28 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
 
 
+ADGUARD_PASSWORD_MIN = 8
+ADGUARD_PASSWORD_MAX_BYTES = 72  # bcrypt ignores everything after 72 bytes
+
+
+def check_adguard_password(password: str) -> str:
+    """Validate a login password for an AdGuard Home instance; returns it unchanged."""
+    if len(password) < ADGUARD_PASSWORD_MIN:
+        raise ValueError(f"password must be at least {ADGUARD_PASSWORD_MIN} characters")
+    if len(password.encode()) > ADGUARD_PASSWORD_MAX_BYTES:
+        raise ValueError(f"password must be at most {ADGUARD_PASSWORD_MAX_BYTES} bytes")
+    if password != password.strip():
+        raise ValueError("password must not start or end with a space")
+    return password
+
+
+def hash_adguard_password(password: str) -> str:
+    """bcrypt hash in the form AdGuardHome.yaml stores (cost 10, like AdGuard's own wizard)."""
+    import bcrypt
+
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=10)).decode()
+
+
 def generate_token(nbytes: int = 32) -> str:
     """URL-safe random secret (provisioning tokens, generated passwords)."""
     return secrets.token_urlsafe(nbytes)

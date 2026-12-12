@@ -44,6 +44,10 @@ type Spec struct {
 	DNSPort       int      `json:"dns_port"`
 	AdminUsername string   `json:"admin_username"`
 	AdminPassword string   `json:"admin_password"`
+	// AdminPasswordHash is the bcrypt hash of AdminPassword, sent once the
+	// operator has chosen their own password. When AdGuard rejects the login
+	// the agent writes it into AdGuardHome.yaml and restarts AdGuard.
+	AdminPasswordHash string `json:"admin_password_hash,omitempty"`
 	// Network is the container's network mode: "host" (default) or "bridge".
 	// Host networking is the default because a published port is a DNAT rule
 	// in PREROUTING, which runs before IPVS's LOCAL_IN hook: on a director
@@ -127,6 +131,7 @@ func (r *Role) Decode(raw []byte) (any, error) {
 		DNSPort       int      `json:"dns_port"`
 		AdminUsername string   `json:"admin_username"`
 		AdminPassword string   `json:"admin_password"`
+		PasswordHash  string   `json:"admin_password_hash"`
 		Network       string   `json:"network"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -184,10 +189,31 @@ func (r *Role) Decode(raw []byte) (any, error) {
 		s.DNSBind = in.DNSBind
 	}
 	s.AdminUsername, s.AdminPassword = in.AdminUsername, in.AdminPassword
+	if h := in.PasswordHash; h != "" {
+		if !validBcrypt(h) {
+			return nil, fmt.Errorf("admin_password_hash is not a bcrypt hash")
+		}
+		s.AdminPasswordHash = h
+	}
 	if s.Enabled && (s.AdminUsername == "" || s.AdminPassword == "") {
 		return nil, fmt.Errorf("admin_username and admin_password are required")
 	}
 	return s, nil
+}
+
+// validBcrypt reports whether h looks like a bcrypt hash ($2a$/$2b$/$2y$, cost,
+// 53 characters of salt and digest). The agent cannot verify it against the
+// password without a bcrypt library; the login check after the restart does.
+func validBcrypt(h string) bool {
+	if len(h) != 60 || h[0] != '$' || h[1] != '2' || h[3] != '$' || h[6] != '$' {
+		return false
+	}
+	switch h[2] {
+	case 'a', 'b', 'x', 'y':
+	default:
+		return false
+	}
+	return !strings.ContainsAny(h, " \t\r\n\"'")
 }
 
 // Status renders the role's status body.
@@ -280,7 +306,9 @@ func (r *Role) convergeDocker(ctx context.Context, s *Spec, hash string, report 
 		if err := r.waitWeb(ctx, s.LocalBase()); err != nil {
 			return roles.Outcome{}, err
 		}
-		version, err := r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), configureBody(s, "0.0.0.0", 3000, "0.0.0.0", 53))
+		version, err := r.verifyOrSetLogin(ctx, s, report, r.dockerLogin(), func() (string, error) {
+			return r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), configureBody(s, "0.0.0.0", 3000, "0.0.0.0", 53))
+		})
 		if err != nil {
 			return roles.Outcome{}, err
 		}
@@ -299,7 +327,9 @@ func (r *Role) convergeHostNetwork(ctx context.Context, s *Spec, report roles.Re
 		return roles.Outcome{}, err
 	}
 	body := configureBody(s, s.WebBind, s.WebPort, s.DNSBind[0], s.DNSPort)
-	version, err := r.wizardOrVerify(ctx, s, r.WizardBase, s.LocalBase(), body)
+	version, err := r.verifyOrSetLogin(ctx, s, report, r.dockerLogin(), func() (string, error) {
+		return r.wizardOrVerify(ctx, s, r.WizardBase, s.LocalBase(), body)
+	})
 	if err != nil {
 		return roles.Outcome{}, err
 	}
@@ -332,7 +362,9 @@ func (r *Role) convergeHostNetwork(ctx context.Context, s *Spec, report roles.Re
 	if err := r.waitWeb(ctx, s.LocalBase()); err != nil {
 		return roles.Outcome{}, err
 	}
-	version, err = r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), body)
+	version, err = r.verifyOrSetLogin(ctx, s, report, r.dockerLogin(), func() (string, error) {
+		return r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), body)
+	})
 	if err != nil {
 		return roles.Outcome{}, err
 	}
@@ -507,7 +539,9 @@ func (r *Role) convergeBare(ctx context.Context, s *Spec, hash string, report ro
 	if err := r.waitWeb(ctx, s.LocalBase()); err != nil {
 		return roles.Outcome{}, err
 	}
-	version, err := r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), configureBody(s, s.WebBind, s.WebPort, s.DNSBind[0], s.DNSPort))
+	version, err := r.verifyOrSetLogin(ctx, s, report, r.bareLogin(yamlPath), func() (string, error) {
+		return r.wizardOrVerify(ctx, s, s.LocalBase(), s.LocalBase(), configureBody(s, s.WebBind, s.WebPort, s.DNSBind[0], s.DNSPort))
+	})
 	if err != nil {
 		return roles.Outcome{}, err
 	}
@@ -635,6 +669,70 @@ func (r *Role) waitWebAny(ctx context.Context, bases ...string) error {
 	}
 }
 
+var errCredentialsRejected = errors.New("credentials rejected; the instance was configured before this agent managed it")
+
+// loginControl is how to reach AdGuard's config file and stop or start it.
+type loginControl struct {
+	yamlPath func(context.Context) (string, error)
+	stop     func(context.Context) error
+	start    func(context.Context) error
+}
+
+func (r *Role) dockerLogin() loginControl {
+	run := func(verb string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			_, _, err := r.Host.R.Run(ctx, "docker", verb, ContainerName)
+			return err
+		}
+	}
+	return loginControl{yamlPath: r.confVolumeYAML, stop: run("stop"), start: run("start")}
+}
+
+func (r *Role) bareLogin(yamlPath string) loginControl {
+	run := func(verb string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			_, _, err := r.Host.R.Run(ctx, "systemctl", verb, UnitName)
+			return err
+		}
+	}
+	return loginControl{
+		yamlPath: func(context.Context) (string, error) { return yamlPath, nil },
+		stop:     run("stop"), start: run("start"),
+	}
+}
+
+// verifyOrSetLogin runs verify. When AdGuard rejects the login and the spec
+// carries a password hash (the operator chose their own password), it writes
+// the hash into AdGuardHome.yaml with AdGuard stopped, starts it again and
+// verifies once more. Without a hash a rejected login stays an error: the
+// instance was set up by someone else and the agent will not overwrite it.
+func (r *Role) verifyOrSetLogin(ctx context.Context, s *Spec, report roles.Reporter, lc loginControl, verify func() (string, error)) (string, error) {
+	version, err := verify()
+	if !errors.Is(err, errCredentialsRejected) || s.AdminPasswordHash == "" {
+		return version, err
+	}
+	report("configuring", "setting the AdGuard Home login")
+	path, err := lc.yamlPath(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := lc.stop(ctx); err != nil {
+		return "", err
+	}
+	_, werr := aghyaml.SetUserPasswordFile(path, s.AdminUsername, s.AdminPasswordHash)
+	// Start AdGuard again whatever happened to the file.
+	if serr := lc.start(ctx); serr != nil && werr == nil {
+		werr = serr
+	}
+	if werr != nil {
+		return "", fmt.Errorf("set the AdGuard Home login: %w", werr)
+	}
+	if err := r.waitWeb(ctx, s.LocalBase()); err != nil {
+		return "", err
+	}
+	return verify()
+}
+
 // wizardOrVerify configures a fresh instance or checks the credentials of an
 // existing one, then returns the running version. setupBase is where the
 // wizard listens, finalBase where the configured instance will answer.
@@ -662,7 +760,7 @@ func (r *Role) wizardOrVerify(ctx context.Context, s *Spec, setupBase, finalBase
 			_ = json.Unmarshal(body, &st)
 			return st.Version, nil
 		case err == nil && (status == 401 || status == 403):
-			return "", errors.New("credentials rejected; the instance was configured before this agent managed it")
+			return "", errCredentialsRejected
 		}
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("AdGuard Home did not become ready (last HTTP %d)", status)

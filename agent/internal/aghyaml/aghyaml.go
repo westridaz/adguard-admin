@@ -76,6 +76,84 @@ func ApplyFile(path string, b Binds) error {
 	return os.WriteFile(path, out, st.Mode().Perm())
 }
 
+// SetUserPassword makes `hash` (a bcrypt hash) the password of the AdGuard
+// user `name`, adding the user when the file has none by that name. The rest of
+// the document is preserved. It reports whether anything changed.
+func SetUserPassword(raw []byte, name, hash string) ([]byte, bool, error) {
+	if name == "" || hash == "" {
+		return nil, false, fmt.Errorf("a user name and a password hash are required")
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return nil, false, err
+	}
+	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
+		return nil, false, fmt.Errorf("AdGuardHome.yaml is not a mapping document")
+	}
+	top := root.Content[0]
+	var users *yaml.Node
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value == "users" {
+			if top.Content[i+1].Kind != yaml.SequenceNode {
+				top.Content[i+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+			}
+			users = top.Content[i+1]
+			break
+		}
+	}
+	if users == nil {
+		users = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		top.Content = append(top.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "users"}, users)
+	}
+	scalar := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
+	for _, u := range users.Content {
+		if u.Kind != yaml.MappingNode {
+			continue
+		}
+		var cur *yaml.Node
+		match := false
+		for i := 0; i+1 < len(u.Content); i += 2 {
+			switch u.Content[i].Value {
+			case "name":
+				match = u.Content[i+1].Value == name
+			case "password":
+				cur = u.Content[i+1]
+			}
+		}
+		if !match {
+			continue
+		}
+		if cur != nil && cur.Value == hash {
+			return raw, false, nil
+		}
+		setKey(u, "password", scalar(hash))
+		out, err := yaml.Marshal(&root)
+		return out, err == nil, err
+	}
+	entry := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	entry.Content = append(entry.Content, scalar("name"), scalar(name), scalar("password"), scalar(hash))
+	users.Content = append(users.Content, entry)
+	out, err := yaml.Marshal(&root)
+	return out, err == nil, err
+}
+
+// SetUserPasswordFile applies SetUserPassword to a file in place (mode kept).
+func SetUserPasswordFile(path, name, hash string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	out, changed, err := SetUserPassword(raw, name, hash)
+	if err != nil || !changed {
+		return false, err
+	}
+	return true, os.WriteFile(path, out, st.Mode().Perm())
+}
+
 func ensureMap(m *yaml.Node, key string) *yaml.Node {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {

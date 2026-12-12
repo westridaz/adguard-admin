@@ -181,8 +181,16 @@ class ServerRead(BaseModel):
     # Internal bookkeeping (see app.sync.ManagedState); only the part an
     # operator acts on is exposed, below.
     managed_state: Optional[dict] = Field(default=None, exclude=True)
+    # Whether a password change is waiting for the host to apply it. The secret
+    # itself never leaves the server.
+    password_next_enc: Optional[str] = Field(default=None, exclude=True)
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def password_change_pending(self) -> bool:
+        return bool(self.password_next_enc)
 
     @computed_field
     @property
@@ -481,11 +489,22 @@ class ProvisionRequest(BaseModel):
     # script also installs the on-box updater; a bare-metal box is upgraded by
     # this app over the control API. None means "use AUTO_UPDATE_DEFAULT".
     auto_update: Optional[bool] = None
+    # Login for AdGuard's own web UI on a new host. None means "generate one".
+    admin_password: Optional[str] = None
 
     @field_validator("name")
     @classmethod
     def _check_name(cls, v: str) -> str:
         return validate_display_name(v, field="name")
+
+    @field_validator("admin_password")
+    @classmethod
+    def _check_admin_password(cls, v: Optional[str]) -> Optional[str]:
+        if not v:
+            return None
+        from .security import check_adguard_password
+
+        return check_adguard_password(v)
 
     @field_validator("connect_address")
     @classmethod

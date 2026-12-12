@@ -35,7 +35,7 @@ async function load() {
 function openForm() {
   form.value = { name: '', zone_id: null, role_adguard: true, role_dnsdist: false, method: 'docker',
                  connect_address: '', agent_port: 8443, prune: !!syncActivity.status?.settings?.default_prune, auto_update: false,
-                 expose_web_ui: false, vrrp_priority: 100, lb_mode: 'dnsdist' }
+                 expose_web_ui: false, vrrp_priority: 100, lb_mode: 'dnsdist', admin_password: '' }
   error.value = ''
   result.value = null
   showForm.value = true
@@ -51,6 +51,10 @@ async function create() {
   const payload = {
     name: f.name, zone_id: f.zone_id, roles, method: f.method,
     prune: f.prune, auto_update: f.auto_update, expose_web_ui: f.expose_web_ui,
+  }
+  if (f.role_adguard && f.admin_password) {
+    if (f.admin_password.length < 8) { error.value = 'The AdGuard password needs at least 8 characters.'; return }
+    payload.admin_password = f.admin_password
   }
   if (f.connect_address && f.connect_address.trim()) payload.connect_address = f.connect_address.trim()
   if (f.agent_port) payload.agent_port = Number(f.agent_port)
@@ -222,6 +226,11 @@ onMounted(() => {
         This zone has no VIP yet. Add one under <router-link to="/zones">Zones</router-link> so clients can use a single address.
       </div>
       <template v-if="form.role_adguard">
+        <div class="form-row">
+          <label>AdGuard admin password (optional)</label>
+          <input v-model="form.admin_password" type="password" autocomplete="new-password" placeholder="leave empty to generate a random one" />
+          <div class="hint">The login for AdGuard's own web UI (user <strong>admin</strong>). You can change it later by editing the server.</div>
+        </div>
         <div class="form-row checkbox-row">
           <input type="checkbox" id="prune" v-model="form.prune" />
           <label for="prune" style="margin:0">Mirror exactly: also remove entries later added by hand on the server</label>

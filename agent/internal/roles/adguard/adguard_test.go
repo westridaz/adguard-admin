@@ -315,3 +315,133 @@ func TestHostNetworkConvergeLeavesMatchingYAMLAlone(t *testing.T) {
 		}
 	}
 }
+
+const newHash = "$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+
+// configuredMock imitates an instance that was set up earlier: it accepts the
+// password whose hash is currently in AdGuardHome.yaml ("newpw" once newHash is
+// written there, "oldpw" before).
+func configuredMock(t *testing.T, yamlPath string) (int, *[]string) {
+	t.Helper()
+	var auths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/control/install/get_addresses":
+			w.WriteHeader(404)
+		case "/control/status":
+			raw, _ := os.ReadFile(yamlPath)
+			want := "oldpw"
+			if strings.Contains(string(raw), newHash) {
+				want = "newpw"
+			}
+			u, p, ok := r.BasicAuth()
+			auths = append(auths, p)
+			if !ok || u != "admin" || p != want {
+				w.WriteHeader(403)
+				return
+			}
+			_, _ = w.Write([]byte(`{"version":"v0.107.80"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	_, portStr, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
+	port, _ := strconv.Atoi(portStr)
+	return port, &auths
+}
+
+func configuredYAML(t *testing.T, port int) (string, string) {
+	t.Helper()
+	confDir := t.TempDir()
+	yamlPath := filepath.Join(confDir, "AdGuardHome.yaml")
+	body := "http:\n  address: 127.0.0.1:" + strconv.Itoa(port) + "\nusers:\n  - name: admin\n    password: $2a$10$oldoldoldoldoldoldoldoldoldoldoldoldoldoldoldoldoldoldoldo\ndns:\n  bind_hosts:\n    - 0.0.0.0\n  port: 53\n  ratelimit: 20\n"
+	if err := os.WriteFile(yamlPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return confDir, yamlPath
+}
+
+func TestRejectedLoginIsReplacedWhenTheOperatorChoseAPassword(t *testing.T) {
+	// the mock needs the yaml path before the port is known
+	yamlHolder := filepath.Join(t.TempDir(), "AdGuardHome.yaml")
+	port, auths := configuredMock(t, yamlHolder)
+	_, yamlPath := configuredYAML(t, port)
+	data, _ := os.ReadFile(yamlPath)
+	if err := os.WriteFile(yamlHolder, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake, _ := hostFake(filepath.Dir(yamlHolder))
+	r := quietRole(fake)
+	r.WizardBase = "http://127.0.0.1:1" // unused: the instance is already configured
+	s := &Spec{Enabled: true, InstallMethod: "docker", Image: DefaultImage, WebBind: "127.0.0.1", WebPort: port,
+		DNSBind: []string{"0.0.0.0"}, DNSPort: 53, AdminUsername: "admin", AdminPassword: "newpw",
+		AdminPasswordHash: newHash, Network: "host"}
+	out, err := r.Converge(context.Background(), s, "h1", func(string, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Version != "v0.107.80" || !out.Enabled {
+		t.Fatalf("outcome %+v", out)
+	}
+	raw, _ := os.ReadFile(yamlHolder)
+	if !strings.Contains(string(raw), "password: "+newHash) || strings.Contains(string(raw), "oldold") {
+		t.Fatalf("the hash was not written:\n%s", raw)
+	}
+	if !strings.Contains(string(raw), "ratelimit: 20") {
+		t.Fatalf("the rest of the file must survive:\n%s", raw)
+	}
+	calls := strings.Join(dockerCalls(fake), "|")
+	if !strings.Contains(calls, "docker stop adguardhome|docker start adguardhome") {
+		t.Fatalf("AdGuard must be stopped before the edit and started after: %s", calls)
+	}
+	logins := 0
+	for _, p := range *auths {
+		if p != "" { // the empty ones are plain "is it up" probes
+			logins++
+		}
+	}
+	if logins != 2 {
+		t.Fatalf("one rejected login and one that worked, got %v", *auths)
+	}
+}
+
+func TestRejectedLoginIsLeftAloneWithoutAPasswordHash(t *testing.T) {
+	yamlHolder := filepath.Join(t.TempDir(), "AdGuardHome.yaml")
+	port, _ := configuredMock(t, yamlHolder)
+	_, yamlPath := configuredYAML(t, port)
+	data, _ := os.ReadFile(yamlPath)
+	_ = os.WriteFile(yamlHolder, data, 0o600)
+	fake, _ := hostFake(filepath.Dir(yamlHolder))
+	r := quietRole(fake)
+	r.WizardBase = "http://127.0.0.1:1"
+	s := &Spec{Enabled: true, InstallMethod: "docker", Image: DefaultImage, WebBind: "127.0.0.1", WebPort: port,
+		DNSBind: []string{"0.0.0.0"}, DNSPort: 53, AdminUsername: "admin", AdminPassword: "newpw", Network: "host"}
+	_, err := r.Converge(context.Background(), s, "h1", func(string, string) {})
+	if !errors.Is(err, errCredentialsRejected) {
+		t.Fatalf("want a credentials error, got %v", err)
+	}
+	after, _ := os.ReadFile(yamlHolder)
+	if string(after) != string(data) {
+		t.Fatalf("an instance the agent did not set up must not be edited:\n%s", after)
+	}
+	for _, c := range dockerCalls(fake) {
+		if strings.HasPrefix(c, "docker stop") || strings.HasPrefix(c, "docker start") {
+			t.Fatalf("no restart expected: %v", dockerCalls(fake))
+		}
+	}
+}
+
+func TestDecodePasswordHash(t *testing.T) {
+	r := quietRole(&execx.Fake{})
+	base := `"admin_username":"admin","admin_password":"pw12345678"`
+	s, err := r.Decode([]byte(`{` + base + `,"admin_password_hash":"` + newHash + `"}`))
+	if err != nil || s.(*Spec).AdminPasswordHash != newHash {
+		t.Fatalf("valid hash refused: %v", err)
+	}
+	for _, bad := range []string{"plaintext", "$2b$10$short", strings.Replace(newHash, "$2b$", "$9z$", 1)} {
+		if _, err := r.Decode([]byte(`{` + base + `,"admin_password_hash":"` + bad + `"}`)); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}

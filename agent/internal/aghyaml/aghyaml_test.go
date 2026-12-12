@@ -60,3 +60,47 @@ func TestApplyCreatesMissingSections(t *testing.T) {
 		t.Fatalf("%+v\n%s", b, out)
 	}
 }
+
+func TestSetUserPasswordReplacesTheHashAndKeepsTheRest(t *testing.T) {
+	out, changed, err := SetUserPassword([]byte(sample), "admin", "$2b$10$newhashnewhash")
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	text := string(out)
+	for _, want := range []string{"# AdGuard Home config", "password: $2b$10$newhashnewhash", "ratelimit: 20", "schema_version: 29", "- name: admin"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("output lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "$2a$10$hash\n") {
+		t.Errorf("the old hash is still there:\n%s", text)
+	}
+	again, changed, err := SetUserPassword(out, "admin", "$2b$10$newhashnewhash")
+	if err != nil || changed || string(again) != text {
+		t.Fatalf("second pass should be a no-op: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestSetUserPasswordAddsMissingUserAndSection(t *testing.T) {
+	out, changed, err := SetUserPassword([]byte("users:\n  - name: other\n    password: $2a$10$x\nschema_version: 29\n"), "admin", "$2b$10$h")
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "name: other") || !strings.Contains(text, "name: admin") || !strings.Contains(text, "password: $2b$10$h") {
+		t.Fatalf("users not as expected:\n%s", text)
+	}
+	out, changed, err = SetUserPassword([]byte("schema_version: 29\n"), "admin", "$2b$10$h")
+	if err != nil || !changed || !strings.Contains(string(out), "users:") || !strings.Contains(string(out), "name: admin") {
+		t.Fatalf("no users section: changed=%v err=%v\n%s", changed, err, out)
+	}
+}
+
+func TestSetUserPasswordRefusesEmptyInput(t *testing.T) {
+	if _, _, err := SetUserPassword([]byte(sample), "", "$2b$10$h"); err == nil {
+		t.Fatal("empty name accepted")
+	}
+	if _, _, err := SetUserPassword([]byte(sample), "admin", ""); err == nil {
+		t.Fatal("empty hash accepted")
+	}
+}

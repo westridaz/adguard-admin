@@ -36,6 +36,25 @@ reachable, the server flips to **online** and starts receiving the desired state
 *use* the credential through the embedded UI, but extracting the plaintext is a
 separate, higher-privilege act.
 
+### Choosing the AdGuard password on a managed host
+
+For a host provisioned through an agent, the app generates the AdGuard login at
+provisioning (or uses the password you typed into **AdGuard admin password**
+there). To replace it later, edit the server and enter a **New AdGuard
+password** (8 to 72 characters). The URL and username stay owned by the agent.
+
+What happens next: the new password is stored encrypted as *pending*, pushed to
+the host, and the agent writes its bcrypt hash into `AdGuardHome.yaml` and
+restarts AdGuard, so DNS on that server drops for a few seconds. The app keeps
+using the old password until the host confirms the change, then switches. If the
+host cannot apply it, the server shows the agent's error and the app keeps
+working with the old password; enter the password again to retry. Hosts need an
+agent that supports this (update it from the Hosts page first).
+
+The agent only rewrites the login when you have asked for a change. An AdGuard
+that was set up by something else still reports `credentials rejected` instead
+of being overwritten.
+
 ### Embedded UI
 
 **Open UI (embedded)** proxies the server's own AdGuard interface into a modal.

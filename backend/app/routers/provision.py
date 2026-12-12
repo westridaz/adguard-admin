@@ -129,7 +129,7 @@ def create_token(payload: ProvisionRequest, _: RequireEditor, session: SessionDe
         https_port=443,
         dns_port=settings.adguard_dns_port,
         admin_username="admin",
-        admin_password_enc=encrypt_secret(generate_token(18)),
+        admin_password_enc=encrypt_secret(payload.admin_password or generate_token(18)),
         expires_at=datetime.now(timezone.utc) + timedelta(hours=settings.provision_token_ttl_hours),
     )
     session.add(t)
