@@ -5,6 +5,7 @@ import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import ZonePicker from '../components/ZonePicker.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import { t } from '../i18n'
 
 const auth = useAuth()
 const records = ref([])
@@ -55,7 +56,7 @@ async function save() {
     else await api.post('/records', form.value)
     showModal.value = false
     await load()
-  } catch (e) { error.value = e.response?.data?.detail || 'Save failed' }
+  } catch (e) { error.value = e.response?.data?.detail || t('Save failed') }
 }
 
 async function toggle(r) {
@@ -64,7 +65,7 @@ async function toggle(r) {
 }
 
 async function remove(r) {
-  if (!confirm(`Delete ${r.domain} → ${r.answer}?`)) return
+  if (!confirm(t('Delete {domain} → {answer}?', { domain: r.domain, answer: r.answer }))) return
   await api.delete(`/records/${r.id}`)
   await load()
 }
@@ -74,98 +75,98 @@ onMounted(load)
 
 <template>
   <div class="topbar">
-    <h1>DNS Records</h1>
-    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">+ Add record</button>
+    <h1>{{ t('DNS Records') }}</h1>
+    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">{{ t('+ Add record') }}</button>
   </div>
   <div class="content">
     <div class="toolbar">
       <div class="filters">
-        <input v-model="search" placeholder="Search domain or answer…" style="min-width:240px" />
+        <input v-model="search" :placeholder="t('Search domain or answer…')" style="min-width:240px" />
         <select v-model="filterScope">
-          <option value="">All scopes</option>
-          <option value="global">Global</option>
-          <option value="zone">Zone</option>
+          <option value="">{{ t('All scopes') }}</option>
+          <option value="global">{{ t('Global') }}</option>
+          <option value="zone">{{ t('Zone') }}</option>
         </select>
         <select v-model="filterZone">
-          <option value="">All zones</option>
+          <option value="">{{ t('All zones') }}</option>
           <option v-for="z in zones" :key="z.id" :value="String(z.id)">{{ z.name }}</option>
         </select>
       </div>
-      <span class="muted">{{ filtered.length }} of {{ records.length }}</span>
+      <span class="muted">{{ t('{n} of {total}', { n: filtered.length, total: records.length }) }}</span>
     </div>
 
     <div class="card">
       <table>
-        <thead><tr><th>Domain</th><th>Answer</th><th>Scope</th><th>Zones</th><th>Enabled</th><th></th></tr></thead>
+        <thead><tr><th>{{ t('Domain') }}</th><th>{{ t('Answer') }}</th><th>{{ t('Scope') }}</th><th>{{ t('Zones') }}</th><th>{{ t('Enabled') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="r in filtered" :key="r.id">
             <td class="mono">
               <strong>{{ r.domain }}</strong>
-              <span v-if="r.managed" class="badge global" style="margin-left:6px" title="Auto-registered from the servers list">auto</span>
+              <span v-if="r.managed" class="badge global" style="margin-left:6px" :title="t('Auto-registered from the servers list')">{{ t('auto') }}</span>
               <div v-if="r.description" class="muted">{{ r.description }}</div>
             </td>
             <td class="mono">{{ r.answer }}</td>
-            <td><span class="badge" :class="r.scope === 'global' ? 'global' : 'zone'">{{ r.scope }}</span></td>
+            <td><span class="badge" :class="r.scope === 'global' ? 'global' : 'zone'">{{ t(r.scope === 'global' ? 'Global' : 'Zone') }}</span></td>
             <td>
-              <span v-if="r.scope !== 'zone'" class="muted">All</span>
+              <span v-if="r.scope !== 'zone'" class="muted">{{ t('All') }}</span>
               <span v-else class="zone-pills">
                 <ZoneBadge v-for="id in r.zone_ids" :key="id" :id="id" :label="zoneName(id)" />
               </span>
             </td>
             <td>
-              <span v-if="r.enabled" class="badge synced">on</span>
-              <span v-else class="badge offline">off</span>
+              <span v-if="r.enabled" class="badge synced">{{ t('on') }}</span>
+              <span v-else class="badge offline">{{ t('off') }}</span>
             </td>
             <td class="row-actions" v-if="auth.isEditor">
-              <span v-if="r.managed" class="muted">auto-managed</span>
+              <span v-if="r.managed" class="muted">{{ t('auto-managed') }}</span>
               <template v-else>
-                <button class="btn btn-sm" @click="toggle(r)">{{ r.enabled ? 'Disable' : 'Enable' }}</button>
-                <button class="btn btn-sm" @click="openEdit(r)">Edit</button>
-                <button class="btn btn-sm btn-danger" @click="remove(r)">Delete</button>
+                <button class="btn btn-sm" @click="toggle(r)">{{ r.enabled ? t('Disable') : t('Enable') }}</button>
+                <button class="btn btn-sm" @click="openEdit(r)">{{ t('Edit') }}</button>
+                <button class="btn btn-sm btn-danger" @click="remove(r)">{{ t('Delete') }}</button>
               </template>
             </td>
             <td v-else></td>
           </tr>
-          <tr v-if="!filtered.length"><td colspan="6" class="empty">No DNS records match.</td></tr>
+          <tr v-if="!filtered.length"><td colspan="6" class="empty">{{ t('No DNS records match.') }}</td></tr>
         </tbody>
       </table>
     </div>
   </div>
 
-  <Modal v-if="showModal" :title="editing ? 'Edit record' : 'Add DNS record'" @close="showModal = false">
+  <Modal v-if="showModal" :title="editing ? t('Edit record') : t('Add DNS record')" @close="showModal = false">
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <div class="form-grid">
       <div class="form-row">
-        <label>Domain</label>
+        <label>{{ t('Domain') }}</label>
         <input v-model="form.domain" placeholder="nas.home.lan" />
       </div>
       <div class="form-row">
-        <label>Answer (IP or host)</label>
+        <label>{{ t('Answer (IP or host)') }}</label>
         <input v-model="form.answer" placeholder="10.0.0.5" />
       </div>
     </div>
     <div class="form-row">
-      <label>Scope</label>
+      <label>{{ t('Scope') }}</label>
       <select v-model="form.scope">
-        <option value="global">Global — applies to every server</option>
-        <option value="zone">Zone — only servers in selected zones</option>
+        <option value="global">{{ t('Global — applies to every server') }}</option>
+        <option value="zone">{{ t('Zone — only servers in selected zones') }}</option>
       </select>
     </div>
     <div class="form-row" v-if="form.scope === 'zone'">
-      <label>Zones</label>
+      <label>{{ t('Zones') }}</label>
       <ZonePicker v-model="form.zone_ids" :zones="zones" />
     </div>
     <div class="form-row">
-      <label>Description</label>
-      <input v-model="form.description" placeholder="Optional" />
+      <label>{{ t('Description') }}</label>
+      <input v-model="form.description" :placeholder="t('Optional')" />
     </div>
     <div class="form-row checkbox-row">
       <input type="checkbox" id="rec-enabled" v-model="form.enabled" />
-      <label for="rec-enabled" style="margin:0">Enabled</label>
+      <label for="rec-enabled" style="margin:0">{{ t('Enabled') }}</label>
     </div>
     <template #footer>
-      <button class="btn" @click="showModal = false">Cancel</button>
-      <button class="btn btn-primary" @click="save">Save</button>
+      <button class="btn" @click="showModal = false">{{ t('Cancel') }}</button>
+      <button class="btn btn-primary" @click="save">{{ t('Save') }}</button>
     </template>
   </Modal>
 </template>
