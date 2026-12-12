@@ -1,5 +1,8 @@
 <script setup>
 import ListsNav from '../components/ListsNav.vue'
+import TableSearch from '../components/TableSearch.vue'
+import TablePager from '../components/TablePager.vue'
+import { usePaged } from '../utils/paged'
 // Sources: where the domains come from. Built-in sources are scraped from
 // fraud-warning sites; imported ones are lists downloaded from a URL.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -9,6 +12,7 @@ import Modal from '../components/Modal.vue'
 
 const auth = useAuth()
 const sources = ref([])
+const paged = usePaged(sources, (s) => `${s.name} ${s.url}`)
 const error = ref('')
 const msg = ref('')
 const loading = ref(true)
@@ -114,11 +118,12 @@ async function openHistory(s) {
       Build lists from them on the Blocklists and Allowlists tabs.
     </p>
 
+    <TableSearch v-model="paged.query.value" :total="sources.length" placeholder="Search sources" />
     <div class="card">
       <table class="stack">
         <thead><tr><th>Source</th><th>Type</th><th>Domains</th><th>Last refresh</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="s in sources" :key="s.id">
+          <tr v-for="s in paged.shown.value" :key="s.id">
             <td class="c-host" data-label="Source">
               <strong>{{ s.name }}</strong>
               <div class="muted mono" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="s.url">{{ s.url }}</div>
@@ -144,10 +149,12 @@ async function openHistory(s) {
                       @click="toggle(s)">{{ s.enabled ? 'on' : 'off' }}</button>
             </td>
           </tr>
+          <tr v-if="sources.length && !paged.filtered.value.length"><td colspan="6" class="empty">Nothing matches “{{ paged.query.value }}”.</td></tr>
           <tr v-if="!sources.length && !loading"><td colspan="6" class="empty">No sources yet. Add a list by its web address.</td></tr>
         </tbody>
       </table>
     </div>
+    <TablePager v-model:page="paged.page.value" :pages="paged.pages.value" :total="paged.filtered.value.length" :size="paged.size" />
   </div>
 
   <Modal v-if="show" :title="editing ? editing.name : 'Add source'" @close="show = false">

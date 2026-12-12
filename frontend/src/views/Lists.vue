@@ -1,6 +1,9 @@
 <script setup>
 import { copyText } from '../utils/clipboard'
 import ListsNav from '../components/ListsNav.vue'
+import TableSearch from '../components/TableSearch.vue'
+import TablePager from '../components/TablePager.vue'
+import { usePaged } from '../utils/paged'
 // Blocklists / Allowlists: the lists this app builds from its sources, and
 // where each one applies (all servers, some zones, or one server).
 import { ref, computed, onMounted, watch } from 'vue'
@@ -17,6 +20,7 @@ const noun = computed(() => (isAllow.value ? 'allowlist' : 'blocklist'))
 
 const lists = ref([])
 const sources = ref([])
+const paged = usePaged(lists, (l) => `${l.name} ${l.description || ''} ${l.slug} ${l.source_ids.map((id) => sourceById(id)?.name || '').join(' ')}`)
 const zones = ref([])
 const servers = ref([])
 const local = ref([])
@@ -154,7 +158,7 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
       <table class="stack">
         <thead><tr><th>List</th><th>Sources</th><th>Domains</th><th>Applies to</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="l in lists" :key="l.id">
+          <tr v-for="l in paged.shown.value" :key="l.id">
             <td class="c-host" data-label="List">
               <strong>{{ l.name }}</strong>
               <div v-if="l.description" class="muted">{{ l.description }}</div>
@@ -184,12 +188,14 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
               <button class="btn btn-sm" @click="open(l)">{{ auth.isEditor ? 'Edit' : 'View' }}</button>
             </td>
           </tr>
+          <tr v-if="lists.length && !paged.filtered.value.length"><td colspan="6" class="empty">Nothing matches “{{ paged.query.value }}”.</td></tr>
           <tr v-if="!lists.length && !loading"><td colspan="5" class="empty">
             No {{ noun }}s yet. {{ sources.length ? `Create one and choose which sources it is built from.` : 'Add a source on the Sources tab first, then create a list from it.' }}
           </td></tr>
         </tbody>
       </table>
     </div>
+    <TablePager v-model:page="paged.page.value" :pages="paged.pages.value" :total="paged.filtered.value.length" :size="paged.size" />
 
     <div class="card">
       <div class="card-header">
