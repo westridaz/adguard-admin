@@ -17,6 +17,7 @@ out to every server — and keep them that way.
 | [Servers](servers.md) | Adding, testing, importing, and tuning per-server behavior |
 | [DNS settings](dns-settings.md) | Upstream resolvers and per-domain forward zones |
 | [Filtering](filtering.md) | Blocklists, allowlists and blocked services |
+| [Lists](lists.md) | Your own blocklists and allowlists, built from web addresses and applied per zone or server |
 | [Provisioning](provisioning.md) | One-line install of a managed host running AdGuard Home and/or dnsdist |
 | [Hosts](hosts.md) | The host agent, its mutual-TLS security model, and the Hosts page |
 | [Load balancing](load-balancing.md) | dnsdist balancers per zone, virtual IPs, and the balancer stats |

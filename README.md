@@ -13,6 +13,9 @@ them.
 - **Settings that stay in sync.** Upstream DNS, blocklists, allowlists, blocked services,
   general settings, DNS config, access lists, clients, DHCP and theme. Set them globally,
   per zone or per server, and choose per server what the app manages.
+- **Your own blocklists.** Import lists from web addresses, combine them into blocklists and
+  allowlists without duplicates, and choose per list where it applies: every server, some
+  zones or one server. Search a domain to see where it comes from.
 - **Self-healing.** A change is pushed within about a second, and a periodic check repairs
   edits made directly on a server. Offline servers catch up when they return.
 - **Host agent.** One copy-paste command enrolls a host over mutual TLS. The app then
@@ -94,7 +97,9 @@ Change the password on the **Users** page. The API docs are at `/docs`.
      Home, load balancer), copy the command and run it as root on the host.
 3. **DNS → Records, Upstreams, Filtering, Settings:** declare what you want. It reaches
    every server in the scope within seconds.
-4. Optional: add a load balancer under **Fleet → Load Balancers**, and give the zone a
+4. Optional: **Fleet → Lists → Sources**, add a blocklist by its web address, then build a
+   list from it under **Blocklists** and choose where it applies.
+5. Optional: add a load balancer under **Fleet → Load Balancers**, and give the zone a
    VIP under **Fleet → Zones**.
 
 ## Keep it running
@@ -145,6 +150,7 @@ Guides are in [`docs/`](docs/README.md):
 | [Concepts](docs/concepts.md) | Source of truth, zones, scopes, reconciliation |
 | [Servers](docs/servers.md) and [Provisioning](docs/provisioning.md) | Adding servers, installing hosts |
 | [Hosts](docs/hosts.md) | The agent and its security model |
+| [Lists](docs/lists.md) | Your own blocklists and allowlists from web addresses |
 | [Load balancing](docs/load-balancing.md) | dnsdist and IPVS, IPv4 and IPv6 VIPs |
 | [Settings sync](docs/settings-sync.md) | Keeping settings, clients and DHCP identical |
 | [DNS settings](docs/dns-settings.md) and [Filtering](docs/filtering.md) | Upstreams, lists, blocked services |

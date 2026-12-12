@@ -50,6 +50,20 @@ reverse proxy.
 | `LOGIN_WINDOW_SECONDS` | `300` | Sliding window for counting failures. |
 | `LOGIN_LOCKOUT_SECONDS` | `300` | How long a tripped key stays locked. |
 
+## Lists
+
+See [Lists](lists.md#settings).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LISTS_ALLOW_PRIVATE_SOURCES` | `false` | Allow `http://` and private-network addresses as list sources. |
+| `LISTS_REFRESH_ENABLED` | `true` | Run the background refresh of sources. |
+| `LISTS_DIR` | next to the database | Where downloaded domains are stored. |
+| `EXCLUDE_DOMAINS` | _(empty)_ | Comma-separated domains never published. |
+| `LISTS_CUSTOM_MAX_DOMAINS` | `1000000` | Largest source accepted, in domains. |
+| `LISTS_CUSTOM_MAX_MIB` | `100` | Largest download accepted, in MiB. |
+| `LISTS_CUSTOM_TIMEOUT_SECONDS` | `120` | Longest a download may take. |
+
 ## Syncing
 
 How changes reach servers is described in [reconciliation](concepts.md#reconciliation).
