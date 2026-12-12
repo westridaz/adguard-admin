@@ -7,6 +7,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import Icon from '../components/Icon.vue'
+import { t } from '../i18n'
 
 const auth = useAuth()
 const sections = ref([])
@@ -69,10 +70,10 @@ function blankFor(f) {
   return ''
 }
 function show(f, v) {
-  if (f.kind === 'bool') return v ? 'On' : 'Off'
-  if (f.kind === 'enum') return f.choices.find((c) => c.value === v)?.label ?? String(v)
-  if (f.kind === 'lines' || f.kind === 'ips' || f.kind === 'leases') return `${(v || []).length} entr${(v || []).length === 1 ? 'y' : 'ies'}`
-  return v === '' ? 'empty' : String(v)
+  if (f.kind === 'bool') return v ? t('On') : t('Off')
+  if (f.kind === 'enum') { const c = f.choices.find((x) => x.value === v); return c ? t(c.label) : String(v) }
+  if (f.kind === 'lines' || f.kind === 'ips' || f.kind === 'leases') return t((v || []).length === 1 ? '{n} entry' : '{n} entries', { n: (v || []).length })
+  return v === '' ? t('empty') : String(v)
 }
 function build() {
   const out = {}
@@ -119,7 +120,7 @@ let lastKey = ''
 watch([scope, zoneId, serverId], () => {
   const key = `${scope.value}:${target.value}`
   if (key === lastKey) return
-  if (dirty.value && !confirm('Discard your unsaved changes?')) {
+  if (dirty.value && !confirm(t('Discard your unsaved changes?'))) {
     // Put the pickers back where they were.
     const [sc, tg] = lastKey.split(':')
     scope.value = sc
@@ -145,10 +146,10 @@ async function save() {
     profiles.value = (await api.get('/settings/profiles')).data
     loadDraft()
     msg.value = Object.keys(build()).length
-      ? 'Saved. Servers with settings sync on are updated within a few seconds.'
-      : 'Saved. Nothing is enforced at this level now.'
+      ? t('Saved. Servers with settings sync on are updated within a few seconds.')
+      : t('Saved. Nothing is enforced at this level now.')
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Save failed'
+    error.value = e.response?.data?.detail || t('Save failed')
   } finally { saving.value = false }
 }
 
@@ -170,9 +171,9 @@ async function readServer() {
     }
     problems.value = data.problems || []
     const name = servers.value.find((s) => s.id === readFrom.value)?.name
-    msg.value = `Filled in ${Object.keys(data.values).length} settings from ${name}. Review them, untick any you do not want enforced, then save.`
+    msg.value = t('Filled in {n} settings from {name}. Review them, untick any you do not want enforced, then save.', { n: Object.keys(data.values).length, name })
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Could not read that server'
+    error.value = e.response?.data?.detail || t('Could not read that server')
   } finally { reading.value = false }
 }
 
@@ -195,13 +196,13 @@ onMounted(load)
 <template>
   <div class="topbar">
     <div>
-      <h1>Server settings</h1>
-      <div class="subtitle">What every AdGuard Home should be set to, held in place by sync.</div>
+      <h1>{{ t('Server settings') }}</h1>
+      <div class="subtitle">{{ t('What every AdGuard Home should be set to, held in place by sync.') }}</div>
     </div>
     <div v-if="auth.isEditor && hasTarget" class="flex" style="gap:10px">
-      <button class="btn" :disabled="!dirty || saving" @click="loadDraft">Discard</button>
+      <button class="btn" :disabled="!dirty || saving" @click="loadDraft">{{ t('Discard') }}</button>
       <button class="btn btn-primary" :disabled="!dirty || saving" @click="save">
-        <span v-if="saving" class="spinner"></span><span>Save settings</span>
+        <span v-if="saving" class="spinner"></span><span>{{ t('Save settings') }}</span>
       </button>
     </div>
   </div>
@@ -209,91 +210,90 @@ onMounted(load)
   <div class="content settings-page" v-if="!loading">
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
     <div v-if="error" class="alert alert-error">{{ error }}</div>
-    <div v-for="pr in problems" :key="pr" class="alert alert-error">Could not read {{ pr }}</div>
+    <div v-for="pr in problems" :key="pr" class="alert alert-error">{{ t('Could not read {name}', { name: pr }) }}</div>
     <div v-if="!syncing.settings" class="alert alert-info">
-      No server has <strong>Server settings</strong> switched on yet, so nothing is enforced. Turn it on in a
-      server's edit form on the <router-link to="/servers">Servers</router-link> page.
+      {{ t('No server has') }} <strong>{{ t('Server settings') }}</strong> {{ t("switched on yet, so nothing is enforced. Turn it on in a server's edit form on the") }} <router-link to="/servers">{{ t('Servers') }}</router-link> {{ t('page.') }}
     </div>
 
     <section class="card scope-card">
       <div class="scope-row">
-        <div class="seg scope-seg" role="group" aria-label="Level">
-          <button v-for="o in [['global', 'Whole fleet'], ['zone', 'A zone'], ['server', 'One server']]" :key="o[0]"
+        <div class="seg scope-seg" role="group" :aria-label="t('Level')">
+          <button v-for="o in [['global', t('Whole fleet')], ['zone', t('A zone')], ['server', t('One server')]]" :key="o[0]"
                   type="button" class="seg-btn wide" :class="{ on: scope === o[0] }" @click="scope = o[0]">{{ o[1] }}</button>
         </div>
-        <select v-if="scope === 'zone'" v-model="zoneId" aria-label="Zone">
-          <option v-if="!zones.length" :value="null" disabled>No zones yet</option>
+        <select v-if="scope === 'zone'" v-model="zoneId" :aria-label="t('Zone')">
+          <option v-if="!zones.length" :value="null" disabled>{{ t('No zones yet') }}</option>
           <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}</option>
         </select>
-        <select v-if="scope === 'server'" v-model="serverId" aria-label="Server">
-          <option v-if="!servers.length" :value="null" disabled>No servers yet</option>
+        <select v-if="scope === 'server'" v-model="serverId" :aria-label="t('Server')">
+          <option v-if="!servers.length" :value="null" disabled>{{ t('No servers yet') }}</option>
           <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
       </div>
       <p class="hint" style="margin:10px 0 0">
-        <template v-if="scope === 'global'">These apply to every server that has settings sync on.</template>
-        <template v-else-if="scope === 'zone'">Applies to servers in this zone. Settings you tick here replace the fleet-wide choice; the rest are inherited.</template>
-        <template v-else>Applies to this server only. Settings you tick here replace the zone and fleet-wide choices.</template>
+        <template v-if="scope === 'global'">{{ t('These apply to every server that has settings sync on.') }}</template>
+        <template v-else-if="scope === 'zone'">{{ t('Applies to servers in this zone. Settings you tick here replace the fleet-wide choice; the rest are inherited.') }}</template>
+        <template v-else>{{ t('Applies to this server only. Settings you tick here replace the zone and fleet-wide choices.') }}</template>
       </p>
       <div v-if="auth.isEditor && servers.length" class="scope-row" style="margin-top:12px">
-        <select v-model="readFrom" aria-label="Server to copy from">
-          <option :value="null" disabled>Copy from a server…</option>
+        <select v-model="readFrom" :aria-label="t('Server to copy from')">
+          <option :value="null" disabled>{{ t('Copy from a server…') }}</option>
           <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
         <button class="btn" :disabled="readFrom == null || reading || !hasTarget" @click="readServer">
-          <span v-if="reading" class="spinner"></span><span>Read its settings</span>
+          <span v-if="reading" class="spinner"></span><span>{{ t('Read its settings') }}</span>
         </button>
-        <button class="btn" :disabled="!hasTarget" @click="untickAll">Untick all</button>
+        <button class="btn" :disabled="!hasTarget" @click="untickAll">{{ t('Untick all') }}</button>
       </div>
     </section>
 
-    <nav class="seg settings-tabs" role="tablist" aria-label="Settings sections">
+    <nav class="seg settings-tabs" role="tablist" :aria-label="t('Settings sections')">
       <button v-for="sec in sections" :key="sec.id" type="button" role="tab" class="seg-btn wide"
               :class="{ on: activeTab === sec.id }" :aria-selected="activeTab === sec.id" @click="tab = sec.id">
-        {{ sec.title }}<span v-if="countSet(sec)" class="tab-count">{{ countSet(sec) }}</span>
+        {{ t(sec.title) }}<span v-if="countSet(sec)" class="tab-count">{{ countSet(sec) }}</span>
       </button>
     </nav>
 
     <section v-for="sec in sections" v-show="activeTab === sec.id" :key="sec.id" class="card settings-card">
       <div class="card-header">
         <div>
-          <h2>{{ sec.title }}</h2>
-          <div class="hint">{{ sec.hint }}</div>
+          <h2>{{ t(sec.title) }}</h2>
+          <div class="hint">{{ t(sec.hint) }}</div>
         </div>
-        <span class="muted">{{ countSet(sec) }} of {{ sec.fields.length }} synced</span>
+        <span class="muted">{{ t('{n} of {total} synced', { n: countSet(sec), total: sec.fields.length }) }}</span>
       </div>
       <div v-if="sec.id === 'dhcp' && !syncing.dhcp" class="alert alert-info" style="margin:12px 20px 0">
-        No server has <strong>DHCP server</strong> switched on, so these are not enforced anywhere yet.
+        {{ t('No server has') }} <strong>{{ t('DHCP server') }}</strong> {{ t('switched on, so these are not enforced anywhere yet.') }}
       </div>
       <div class="setting-list">
         <div v-for="f in sec.fields" :key="f.key" class="setting-row" :class="{ off: !enabled[f.key] }">
           <input type="checkbox" :id="'sync-' + f.key" v-model="enabled[f.key]" :disabled="!auth.isEditor || !hasTarget"
-                 :aria-label="'Sync ' + f.label" />
+                 :aria-label="t('Sync {name}', { name: t(f.label) })" />
           <div class="setting-text">
-            <label :for="'sync-' + f.key" class="setting-label">{{ f.label }}</label>
-            <div v-if="f.hint" class="hint">{{ f.hint }}</div>
+            <label :for="'sync-' + f.key" class="setting-label">{{ t(f.label) }}</label>
+            <div v-if="f.hint" class="hint">{{ t(f.hint) }}</div>
             <div v-if="!enabled[f.key] && inheritedValues[f.key]" class="inherit">
-              Inherited from {{ inheritedValues[f.key].source }}: {{ show(f, inheritedValues[f.key].value) }}
+              {{ t('Inherited from {source}: {value}', { source: t(inheritedValues[f.key].source === 'global' ? 'the whole fleet' : 'the zone'), value: show(f, inheritedValues[f.key].value) }) }}
             </div>
           </div>
           <div class="setting-control">
-            <select v-if="f.kind === 'bool'" v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="f.label">
-              <option :value="true">On</option>
-              <option :value="false">Off</option>
+            <select v-if="f.kind === 'bool'" v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="t(f.label)">
+              <option :value="true">{{ t('On') }}</option>
+              <option :value="false">{{ t('Off') }}</option>
             </select>
-            <select v-else-if="f.kind === 'enum'" v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="f.label">
-              <option v-for="c in f.choices" :key="String(c.value)" :value="c.value">{{ c.label }}</option>
+            <select v-else-if="f.kind === 'enum'" v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="t(f.label)">
+              <option v-for="c in f.choices" :key="String(c.value)" :value="c.value">{{ t(c.label) }}</option>
             </select>
             <input v-else-if="f.kind === 'int'" type="number" v-model="ui[f.key]" :min="f.min" :max="f.max"
-                   :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="f.label" />
+                   :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="t(f.label)" />
             <textarea v-else-if="['lines', 'ips', 'leases'].includes(f.kind)" v-model="ui[f.key]" rows="4" spellcheck="false"
                       :placeholder="f.kind === 'leases' ? 'aa:bb:cc:dd:ee:ff 192.168.1.20 printer' : ''"
-                      :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="f.label"></textarea>
-            <input v-else v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="f.label" />
+                      :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="t(f.label)"></textarea>
+            <input v-else v-model="ui[f.key]" :disabled="!enabled[f.key] || !auth.isEditor" :aria-label="t(f.label)" />
           </div>
         </div>
       </div>
     </section>
   </div>
-  <div v-else class="content"><div class="empty">Loading…</div></div>
+  <div v-else class="content"><div class="empty">{{ t('Loading…') }}</div></div>
 </template>
