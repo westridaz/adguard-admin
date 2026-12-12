@@ -600,6 +600,9 @@ class DomainList(SQLModel, table=True):
     source_ids: list[int] = Field(default_factory=list, sa_type=JSON)
     include_local: bool = False
     builtin: bool = False
+    # Listed (name, size, address) on the public sign-in page. Off by default:
+    # that page is visible to anyone who can reach the app.
+    show_on_login: bool = False
     # Where AdGuard servers get it. Off means nobody subscribes (still served).
     enabled: bool = False
     scope: ConfigScope = Field(default=ConfigScope.global_)

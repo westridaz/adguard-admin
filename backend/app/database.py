@@ -83,6 +83,9 @@ _ADDED_COLUMNS = {
     "filterlist": {
         "list_id": "INTEGER",
     },
+    "domainlist": {
+        "show_on_login": "BOOLEAN DEFAULT 0",
+    },
     "zone": {
         "vip": "TEXT",
         "vip6": "TEXT",

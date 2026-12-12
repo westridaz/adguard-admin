@@ -69,8 +69,8 @@ function open(l) {
   formError.value = ''
   form.value = l
     ? { name: l.name, slug: l.slug, description: l.description, source_ids: [...l.source_ids], include_local: l.include_local,
-        where: where(l), zone_ids: [...(l.zone_ids || [])], server_id: l.server_id }
-    : { name: '', slug: '', description: '', source_ids: [], include_local: isAllow.value, where: 'off', zone_ids: [], server_id: null }
+        where: where(l), zone_ids: [...(l.zone_ids || [])], server_id: l.server_id, show_on_login: !!l.show_on_login }
+    : { name: '', slug: '', description: '', source_ids: [], include_local: isAllow.value, where: 'off', zone_ids: [], server_id: null, show_on_login: false }
   show.value = true
 }
 function toggleSource(id) {
@@ -83,6 +83,7 @@ function body() {
   return {
     name: form.value.name, description: form.value.description, source_ids: form.value.source_ids,
     include_local: form.value.include_local,
+    show_on_login: !!form.value.show_on_login,
     enabled: w !== 'off',
     scope: w === 'zone' ? 'zone' : w === 'server' ? 'server' : 'global',
     zone_ids: w === 'zone' ? form.value.zone_ids : [],
@@ -251,6 +252,11 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
         <option :value="null" disabled>Select a server…</option>
         <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }}</option>
       </select>
+    </div>
+
+    <div class="form-row checkbox-row">
+      <input type="checkbox" id="show-login" v-model="form.show_on_login" :disabled="!auth.isEditor" />
+      <label for="show-login" style="margin:0">Show on the sign-in page, so anyone who can open this app can copy its address</label>
     </div>
 
     <div class="form-row">

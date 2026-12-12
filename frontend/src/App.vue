@@ -6,6 +6,8 @@ import { fleet, startFleetPolling, stopFleetPolling } from './fleetStatus'
 import { syncActivity, dismissSummary } from './syncActivity'
 import Icon from './components/Icon.vue'
 import ThemeSwitch from './components/ThemeSwitch.vue'
+import LangPicker from './components/LangPicker.vue'
+import { t, tn } from './i18n'
 import CommandPalette from './components/CommandPalette.vue'
 
 const route = useRoute()
@@ -20,31 +22,31 @@ watch(() => route.fullPath, () => { navOpen.value = false })
 // Five sections in the menu. Each section's pages show as tabs above the page,
 // so the sidebar stays short however many pages the app has.
 const sections = computed(() => [
-  { id: 'overview', label: 'Overview', icon: 'dashboard', items: [
-    { to: '/', label: 'Overview' },
+  { id: 'overview', label: t('Overview'), icon: 'dashboard', items: [
+    { to: '/', label: t('Overview') },
   ] },
-  { id: 'insights', label: 'Insights', icon: 'traffic', items: [
-    { to: '/traffic', label: 'Traffic' },
-    { to: '/query-log', label: 'Query Log' },
+  { id: 'insights', label: t('Insights'), icon: 'traffic', items: [
+    { to: '/traffic', label: t('Traffic') },
+    { to: '/query-log', label: t('Query Log') },
   ] },
-  { id: 'fleet', label: 'Fleet', icon: 'zones', items: [
-    { to: '/zones', label: 'Zones' },
-    { to: '/hosts', label: 'Hosts' },
-    { to: '/servers', label: 'Servers' },
-    { to: '/load-balancers', label: 'Load Balancers' },
-    { to: '/lists', label: 'Lists' },
+  { id: 'fleet', label: t('Fleet'), icon: 'zones', items: [
+    { to: '/zones', label: t('Zones') },
+    { to: '/hosts', label: t('Hosts') },
+    { to: '/servers', label: t('Servers') },
+    { to: '/load-balancers', label: t('Load Balancers') },
+    { to: '/lists', label: t('Lists') },
   ] },
-  { id: 'dns', label: 'DNS', icon: 'servers', items: [
-    { to: '/records', label: 'Records' },
-    { to: '/dns-settings', label: 'Upstreams' },
-    { to: '/filtering', label: 'Filtering' },
-    { to: '/settings', label: 'Settings' },
-    { to: '/clients', label: 'Clients' },
+  { id: 'dns', label: t('DNS'), icon: 'servers', items: [
+    { to: '/records', label: t('Records') },
+    { to: '/dns-settings', label: t('Upstreams') },
+    { to: '/filtering', label: t('Filtering') },
+    { to: '/settings', label: t('Settings') },
+    { to: '/clients', label: t('Clients') },
   ] },
-  { id: 'system', label: 'System', icon: 'settings', items: [
-    { to: '/updates', label: 'Updates' },
-    ...(auth.isEditor ? [{ to: '/provision', label: 'Provisioning' }] : []),
-    ...(auth.isAdmin ? [{ to: '/users', label: 'Users' }] : []),
+  { id: 'system', label: t('System'), icon: 'settings', items: [
+    { to: '/updates', label: t('Updates') },
+    ...(auth.isEditor ? [{ to: '/provision', label: t('Provisioning') }] : []),
+    ...(auth.isAdmin ? [{ to: '/users', label: t('Users') }] : []),
   ] },
 ])
 const isActive = (item) => (item.to === '/' ? route.path === '/' : route.path === item.to || route.path.startsWith(item.to + '/'))
@@ -65,9 +67,9 @@ function toggleCollapsed() {
 const critical = computed(() => fleet.attention.filter((i) => i.severity === 'critical').length)
 const warnings = computed(() => fleet.attention.filter((i) => i.severity === 'warning').length)
 const status = computed(() => {
-  if (critical.value) return { kind: 'critical', text: `${critical.value} critical issue${critical.value === 1 ? '' : 's'}` }
-  if (warnings.value) return { kind: 'warning', text: `${warnings.value} warning${warnings.value === 1 ? '' : 's'}` }
-  return { kind: 'ok', text: 'Operational' }
+  if (critical.value) return { kind: 'critical', text: tn('{n} critical issue', '{n} critical issues', critical.value) }
+  if (warnings.value) return { kind: 'warning', text: tn('{n} warning', '{n} warnings', warnings.value) }
+  return { kind: 'ok', text: t('Operational') }
 })
 
 const paletteOpen = ref(false)
@@ -103,16 +105,19 @@ const syncToast = computed(() => {
   const s = syncActivity
   if (s.busy) {
     const n = (s.status?.running?.length || 0) + (s.status?.queued?.length || 0)
-    return { kind: 'busy', text: n ? `Pushing changes to ${n} server${n === 1 ? '' : 's'}…` : 'Pushing changes…' }
+    return { kind: 'busy', text: n ? tn('Pushing changes to {n} server…', 'Pushing changes to {n} servers…', n) : t('Pushing changes…') }
   }
   const sum = s.summary
   if (!sum) return null
   if (sum.failed.length) {
     const first = sum.failed[0]
-    const more = sum.failed.length > 1 ? ` (+${sum.failed.length - 1} more)` : ''
-    return { kind: 'failed', text: `${sum.failed.length} of ${sum.count} server${sum.count === 1 ? '' : 's'} not fully updated — ${first.name}: ${first.error}${more}` }
+    const more = sum.failed.length > 1 ? ' ' + t('(+{n} more)', { n: sum.failed.length - 1 }) : ''
+    const head = sum.count === 1
+      ? t('{failed} of {n} server not fully updated', { failed: sum.failed.length, n: sum.count })
+      : t('{failed} of {n} servers not fully updated', { failed: sum.failed.length, n: sum.count })
+    return { kind: 'failed', text: `${head} — ${first.name}: ${first.error}${more}` }
   }
-  return { kind: 'ok', text: `Changes pushed to ${sum.count} server${sum.count === 1 ? '' : 's'}` }
+  return { kind: 'ok', text: tn('Changes pushed to {n} server', 'Changes pushed to {n} servers', sum.count) }
 })
 let fadeTimer = null
 watch(() => syncActivity.summary, (sum) => {
@@ -134,7 +139,7 @@ function logout() {
   <div v-if="showShell" class="layout" :class="{ collapsed }">
     <!-- Mobile top bar with hamburger -->
     <header class="mobile-topbar">
-      <button class="hamburger" aria-label="Menu" :aria-expanded="navOpen" @click="navOpen = !navOpen"><Icon name="menu" :size="22" /></button>
+      <button class="hamburger" :aria-label="t('Menu')" :aria-expanded="navOpen" @click="navOpen = !navOpen"><Icon name="menu" :size="22" /></button>
       <img src="/icon.svg" class="brand-icon" alt="" />
       <span style="font-weight:700">AdGuard Admin</span>
     </header>
@@ -145,14 +150,14 @@ function logout() {
         <img src="/icon.svg" class="brand-icon" alt="" />
         <div class="brand-text">
           <span class="brand-name">AdGuard Admin</span>
-          <span class="brand-sub">DNS fleet manager</span>
+          <span class="brand-sub">{{ t('DNS fleet manager') }}</span>
         </div>
-        <button class="icon-btn collapse-btn" type="button" :aria-label="collapsed ? 'Expand menu' : 'Collapse menu'"
-                :title="collapsed ? 'Expand menu' : 'Collapse menu'" @click="toggleCollapsed">
+        <button class="icon-btn collapse-btn" type="button" :aria-label="collapsed ? t('Expand menu') : t('Collapse menu')"
+                :title="collapsed ? t('Expand menu') : t('Collapse menu')" @click="toggleCollapsed">
           <Icon name="panel" :size="18" />
         </button>
       </div>
-      <nav class="nav" aria-label="Main">
+      <nav class="nav" :aria-label="t('Main')">
         <router-link v-for="sec in sections" :key="sec.id" :to="sec.items[0].to" class="nav-item"
                      :class="{ active: current?.id === sec.id }" :title="sec.label"
                      :aria-current="current?.id === sec.id ? 'page' : null">
@@ -161,8 +166,8 @@ function logout() {
       </nav>
       <div class="sidebar-footer" ref="userBox" @keydown="onUserKey">
         <div v-if="userMenu" class="user-menu" role="menu">
-          <div class="user-menu-row"><span>Theme</span><ThemeSwitch /></div>
-          <button class="menu-item" type="button" role="menuitem" @click="logout"><Icon name="logout" :size="16" /> Sign out</button>
+          <div class="user-menu-row"><span>{{ t('Theme') }}</span><ThemeSwitch /></div>
+          <button class="menu-item" type="button" role="menuitem" @click="logout"><Icon name="logout" :size="16" /> {{ t('Sign out') }}</button>
         </div>
         <button class="user-card" type="button" :aria-expanded="userMenu" aria-haspopup="menu" @click="userMenu = !userMenu">
           <span class="avatar">{{ (auth.user?.username || '?').slice(0, 1).toUpperCase() }}</span>
@@ -176,7 +181,7 @@ function logout() {
     </aside>
     <div class="main" :class="{ collapsed }">
       <header class="shell-top">
-        <nav class="crumbs" aria-label="Breadcrumb">
+        <nav class="crumbs" :aria-label="t('Breadcrumb')">
           <span class="crumb-root">AdGuard Admin</span>
           <template v-if="current">
             <Icon name="chevron" :size="14" class="crumb-sep" />
@@ -188,20 +193,21 @@ function logout() {
           </template>
         </nav>
         <div class="shell-tools">
-          <router-link to="/" class="status-pill" :class="status.kind" :title="'Open the Overview'">
+          <router-link to="/" class="status-pill" :class="status.kind" :title="t('Open the Overview')">
             <span class="status-dot" aria-hidden="true"></span>{{ status.text }}
           </router-link>
-          <button class="search-btn" type="button" @click="paletteOpen = true" aria-label="Search pages">
-            <Icon name="search" :size="16" /><span>Search</span><kbd>{{ isMac ? '⌘K' : 'Ctrl+K' }}</kbd>
+          <button class="search-btn" type="button" @click="paletteOpen = true" :aria-label="t('Search pages')">
+            <Icon name="search" :size="16" /><span>{{ t('Search') }}</span><kbd>{{ isMac ? '⌘K' : 'Ctrl+K' }}</kbd>
           </button>
           <ThemeSwitch />
-          <router-link to="/" class="bell" :aria-label="fleet.attention.length ? fleet.attention.length + ' items need attention' : 'No alerts'" title="Needs attention">
+          <LangPicker />
+          <router-link to="/" class="bell" :aria-label="fleet.attention.length ? t('{n} items need attention', { n: fleet.attention.length }) : t('No alerts')" :title="t('Needs attention')">
             <Icon name="bell" :size="18" />
             <span v-if="fleet.attention.length" class="bell-count" :class="{ crit: critical }">{{ fleet.attention.length }}</span>
           </router-link>
         </div>
       </header>
-      <nav v-if="current && current.items.length > 1" class="tabs" aria-label="Section pages">
+      <nav v-if="current && current.items.length > 1" class="tabs" :aria-label="t('Section pages')">
         <router-link v-for="item in current.items" :key="item.to" :to="item.to" class="tab" :class="{ active: isActive(item) }">{{ item.label }}</router-link>
       </nav>
       <router-view />
@@ -212,8 +218,8 @@ function logout() {
       <span v-else-if="syncToast.kind === 'ok'" aria-hidden="true">✓</span>
       <span v-else>⚠</span>
       <span class="sync-toast-text" :title="syncToast.text">{{ syncToast.text }}</span>
-      <button v-if="syncToast.kind === 'failed'" class="btn btn-sm" @click="openFailed">Servers</button>
-      <button v-if="syncToast.kind !== 'busy'" class="btn btn-sm btn-icon" aria-label="Dismiss" @click="dismissSummary">×</button>
+      <button v-if="syncToast.kind === 'failed'" class="btn btn-sm" @click="openFailed">{{ t('Servers') }}</button>
+      <button v-if="syncToast.kind !== 'busy'" class="btn btn-sm btn-icon" :aria-label="t('Dismiss')" @click="dismissSummary">×</button>
     </div>
   </div>
   <router-view v-else />

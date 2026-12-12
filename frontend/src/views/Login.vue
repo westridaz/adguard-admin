@@ -2,7 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
-import { theme, toggleTheme } from '../theme'
+import ThemeSwitch from '../components/ThemeSwitch.vue'
+import LangPicker from '../components/LangPicker.vue'
+import { t, localeTag } from '../i18n'
+import api from '../api'
+import { copyText } from '../utils/clipboard'
 
 const auth = useAuth()
 const router = useRouter()
@@ -10,8 +14,25 @@ const username = ref('')
 const password = ref('')
 const error = ref('')
 const loading = ref(false)
+const lists = ref([])
+const copied = ref('')
+
+// The lists an admin chose to show here. A failure just leaves the page as a plain sign-in.
+async function loadLists() {
+  try { lists.value = (await api.get('/public/lists')).data } catch { lists.value = [] }
+}
+const num = (n) => Number(n || 0).toLocaleString()
+const when = (iso) => {
+  if (!iso) return '—'
+  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : iso + 'Z')
+  return d.toLocaleString(localeTag(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+async function copy(l) {
+  try { await copyText(l.url); copied.value = l.slug; setTimeout(() => { copied.value = '' }, 1500) } catch { /* clipboard blocked */ }
+}
 
 onMounted(async () => {
+  loadLists()
   await auth.loadConfig()
   // Handle the token handed back by the OIDC callback via URL fragment.
   const hash = new URLSearchParams(location.hash.slice(1))
@@ -23,7 +44,7 @@ onMounted(async () => {
       await auth.fetchMe()
       router.push('/')
     } catch {
-      error.value = 'OIDC sign-in failed'
+      error.value = t('OIDC sign-in failed')
     }
   }
 })
@@ -35,7 +56,7 @@ async function submit() {
     await auth.login(username.value, password.value)
     router.push('/')
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Login failed'
+    error.value = e.response?.data?.detail || t('Login failed')
   } finally {
     loading.value = false
   }
@@ -47,37 +68,57 @@ function oidcLogin() {
 </script>
 
 <template>
-  <div class="login-wrap">
-    <button class="btn btn-sm btn-icon" style="position:fixed;top:20px;right:20px"
-            :title="theme === 'dark' ? 'Light mode' : 'Dark mode'" @click="toggleTheme">
-      {{ theme === 'dark' ? '☀' : '☾' }}
-    </button>
+  <div class="login-wrap" :class="{ split: lists.length }">
     <div class="login-card">
       <div class="login-logo"><img src="/icon.svg" class="login-icon" alt="AdGuard Admin" /></div>
       <h1>AdGuard Admin</h1>
-      <p class="login-sub">Sign in to manage your DNS fleet</p>
+      <p class="login-sub">{{ t('Sign in to manage your DNS fleet') }}</p>
 
       <div v-if="error" class="alert alert-error">{{ error }}</div>
 
       <form @submit.prevent="submit">
         <div class="form-row">
-          <label>Username</label>
+          <label>{{ t('Username') }}</label>
           <input v-model="username" autocomplete="username" required />
         </div>
         <div class="form-row">
-          <label>Password</label>
+          <label>{{ t('Password') }}</label>
           <input v-model="password" type="password" autocomplete="current-password" required />
         </div>
         <button class="btn btn-primary" style="width:100%" :disabled="loading">
           <span v-if="loading" class="spinner"></span>
-          <span>Sign in</span>
+          <span>{{ t('Sign in') }}</span>
         </button>
       </form>
 
       <template v-if="auth.oidcEnabled">
-        <div class="divider">or</div>
+        <div class="divider">{{ t('or') }}</div>
         <button class="btn" style="width:100%" @click="oidcLogin">{{ auth.oidcLabel }}</button>
       </template>
+
+      <div class="login-tools">
+        <ThemeSwitch />
+        <LangPicker up />
+      </div>
     </div>
+
+    <section v-if="lists.length" class="login-lists" :aria-label="t('Protection lists')">
+      <h2>{{ t('Protection lists') }}</h2>
+      <div class="login-list-grid">
+        <article v-for="l in lists" :key="l.slug" class="login-list">
+          <h3>{{ l.name }}</h3>
+          <div class="login-list-n" :class="{ allow: l.kind === 'allowlist' }">{{ num(l.domains) }}</div>
+          <div class="login-list-what">{{ t(l.kind === 'allowlist' ? 'Exception rules' : 'Blocking rules') }}</div>
+          <div class="login-list-actions">
+            <button type="button" class="btn btn-sm" @click="copy(l)">{{ copied === l.slug ? t('Copied!') : t('Copy address') }}</button>
+            <a class="btn btn-sm" :href="l.url" target="_blank" rel="noopener">{{ t('Open') }}</a>
+          </div>
+          <dl class="login-list-meta">
+            <div><dt>{{ t('Last updated') }}</dt><dd>{{ when(l.last_updated) }}</dd></div>
+            <div><dt>{{ t('Last checked') }}</dt><dd>{{ when(l.last_checked) }}</dd></div>
+          </dl>
+        </article>
+      </div>
+    </section>
   </div>
 </template>

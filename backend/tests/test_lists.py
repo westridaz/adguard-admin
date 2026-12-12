@@ -418,3 +418,18 @@ def test_starter_lists_only_on_a_first_start(session):
     session.commit()
     lists_engine.ensure_starter_lists(session)
     assert len(session.exec(select(DomainList)).all()) == 3
+
+
+def test_sign_in_page_lists_only_the_ones_marked_and_needs_no_login(client, editor_headers):
+    a = client.post("/api/lists", json={"name": "Shown", "kind": "blocklist"}, headers=editor_headers).json()
+    b = client.post("/api/lists", json={"name": "Hidden", "kind": "allowlist"}, headers=editor_headers).json()
+    assert client.get("/api/public/lists").json() == []  # nothing is shown until an editor says so
+    r = client.patch(f"/api/lists/{a['id']}", json={"show_on_login": True}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["show_on_login"] is True
+    shown = client.get("/api/public/lists")  # no auth header
+    assert shown.status_code == 200
+    rows = shown.json()
+    assert [x["slug"] for x in rows] == [a["slug"]]
+    assert set(rows[0]) == {"slug", "name", "kind", "url", "domains", "last_updated", "last_checked"}
+    assert rows[0]["url"].endswith(f"/lists/{a['slug']}.txt")
+    assert b["slug"] not in shown.text

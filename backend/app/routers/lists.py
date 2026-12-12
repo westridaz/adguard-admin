@@ -20,7 +20,7 @@ from ..models import (
     ConfigScope, DomainList, FilterKind, ListEvent, ListSource, LocalEntry, SourceKind,
 )
 from ..schemas import (
-    DomainListCreate, DomainListRead, DomainListUpdate, ListEventRead, ListSourceCreate, ListSourceRead,
+    DomainListCreate, DomainListRead, DomainListUpdate, ListEventRead, ListSourceCreate, ListSourceRead, PublicListRead,
     ListSourceUpdate, LocalEntryCreate, LocalEntryRead,
 )
 from ..validators import ValidationError, validate_display_name, validate_domain
@@ -60,7 +60,7 @@ def _read(session: Session, dl: DomainList, with_counts: bool) -> DomainListRead
     out = DomainListRead(
         id=dl.id, slug=dl.slug, name=dl.name, description=dl.description, kind=dl.kind,
         source_ids=dl.source_ids or [], include_local=dl.include_local, builtin=dl.builtin,
-        enabled=dl.enabled, scope=dl.scope, zone_ids=dl.zone_ids or [], server_id=dl.server_id,
+        enabled=dl.enabled, show_on_login=dl.show_on_login, scope=dl.scope, zone_ids=dl.zone_ids or [], server_id=dl.server_id,
         url=lists_engine.public_url(dl.slug),
     )
     if with_counts:
@@ -92,14 +92,16 @@ def list_lists(_: CurrentUser, session: SessionDep, kind: FilterKind | None = Qu
     stmt = select(DomainList)
     if kind is not None:
         stmt = stmt.where(DomainList.kind == kind)
-    rows = session.exec(stmt).all()
-    # The default lists first, in a fixed order; everything else A to Z.
-    rows.sort(key=lambda d: (
+    return [_read(session, d, True) for d in _ordered(session.exec(stmt).all())]
+
+
+def _ordered(rows: list[DomainList]) -> list[DomainList]:
+    """The default lists first, in a fixed order; everything else A to Z."""
+    return sorted(rows, key=lambda d: (
         0 if d.slug in _DEFAULT_SLUGS or d.builtin else 1,
         _DEFAULT_SLUGS.index(d.slug) if d.slug in _DEFAULT_SLUGS else len(_DEFAULT_SLUGS),
         d.name.lower(), d.id,
     ))
-    return [_read(session, d, True) for d in rows]
 
 
 def _check_sources(session: Session, ids: list[int], kind: FilterKind) -> list[int]:
@@ -124,7 +126,7 @@ def create_list(payload: DomainListCreate, _: RequireEditor, session: SessionDep
     dl = DomainList(
         slug=_slug_for(session, name, payload.slug), name=name, description=payload.description.strip()[:300],
         kind=payload.kind, source_ids=ids, include_local=payload.include_local, enabled=payload.enabled,
-        scope=payload.scope, zone_ids=payload.zone_ids if payload.scope == ConfigScope.zone else [],
+        show_on_login=payload.show_on_login, scope=payload.scope, zone_ids=payload.zone_ids if payload.scope == ConfigScope.zone else [],
         server_id=payload.server_id if payload.scope == ConfigScope.server else None,
     )
     session.add(dl)
@@ -160,6 +162,8 @@ def update_list(list_id: int, payload: DomainListUpdate, _: RequireEditor, sessi
         dl.include_local = data["include_local"]
     if "enabled" in data:
         dl.enabled = data["enabled"]
+    if "show_on_login" in data:
+        dl.show_on_login = bool(data["show_on_login"])
     dl.scope = scope
     dl.zone_ids = list(zone_ids or []) if scope == ConfigScope.zone else []
     dl.server_id = server_id if scope == ConfigScope.server else None
@@ -340,6 +344,27 @@ def _serve(slug: str) -> StreamingResponse:
         if session.exec(select(DomainList).where(DomainList.slug == slug)).first() is None:
             raise HTTPException(status_code=404, detail="no such list")
     return StreamingResponse(body(), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@public_router.get("/api/public/lists", response_model=list[PublicListRead], include_in_schema=False)
+def public_lists(session: SessionDep):
+    """The lists an admin chose to show on the sign-in page. No login needed, so
+    it carries nothing beyond what the list file itself already tells."""
+    out = []
+    for dl in _ordered(session.exec(select(DomainList).where(DomainList.show_on_login == True)).all()):  # noqa: E712
+        srcs = session.exec(select(ListSource).where(ListSource.id.in_(dl.source_ids or [0]))).all()
+        changed = session.exec(
+            select(func.max(ListEvent.at)).where(
+                ListEvent.source_id.in_([s.id for s in srcs] or [0]), ListEvent.ok == True,  # noqa: E712
+                (ListEvent.added > 0) | (ListEvent.removed > 0),
+            )
+        ).one()
+        attempts = [s.last_attempt_at for s in srcs if s.last_attempt_at]
+        out.append(PublicListRead(
+            slug=dl.slug, name=dl.name, kind=dl.kind, url=lists_engine.public_url(dl.slug),
+            domains=_count(session, dl), last_updated=changed, last_checked=max(attempts, default=None),
+        ))
+    return out
 
 
 @public_router.get("/lists/{slug}.txt", include_in_schema=False)

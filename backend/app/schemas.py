@@ -966,6 +966,18 @@ class DomainListRead(BaseModel):
     server_id: Optional[int]
     url: str
     domains: Optional[int] = None
+    show_on_login: bool = False
+
+
+class PublicListRead(BaseModel):
+    """What the sign-in page shows about a list, to anyone."""
+    slug: str
+    name: str
+    kind: FilterKind
+    url: str
+    domains: int
+    last_updated: Optional[datetime] = None
+    last_checked: Optional[datetime] = None
 
 
 class DomainListCreate(BaseModel):
@@ -976,6 +988,7 @@ class DomainListCreate(BaseModel):
     source_ids: list[int] = []
     include_local: bool = False
     enabled: bool = False
+    show_on_login: bool = False
     scope: ConfigScope = ConfigScope.global_
     zone_ids: list[int] = []
     server_id: Optional[int] = None
@@ -988,6 +1001,7 @@ class DomainListUpdate(BaseModel):
     source_ids: Optional[list[int]] = None
     include_local: Optional[bool] = None
     enabled: Optional[bool] = None
+    show_on_login: Optional[bool] = None
     scope: Optional[ConfigScope] = None
     zone_ids: Optional[list[int]] = None
     server_id: Optional[int] = None
