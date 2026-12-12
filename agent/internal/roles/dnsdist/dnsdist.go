@@ -437,7 +437,8 @@ func (r *Role) stop(ctx context.Context, s *Spec) (roles.Outcome, error) {
 		return roles.Outcome{Enabled: false}, nil
 	}
 	if r.Host.HasSystemd() {
-		_, _, _ = r.Host.R.Run(ctx, "systemctl", "stop", UnitName)
+		// disable as well, or a reboot would start it again and take :53 back
+		_, _, _ = r.Host.R.Run(ctx, "systemctl", "disable", "--now", UnitName)
 	}
 	return roles.Outcome{Enabled: false}, nil
 }
