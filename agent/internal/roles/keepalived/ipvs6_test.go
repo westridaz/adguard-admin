@@ -37,7 +37,7 @@ func TestIPVSDualStackRendersBothServices(t *testing.T) {
 		"real_server 10.0.0.11 53 {",
 		"real_server 10.0.0.12 53 {",
 		"real_server 2001:db8::11 53 {",
-		`probe-dns [2001:db8::11]:53"`,
+		`probe-dns --avoid 2001:db8::53 [2001:db8::11]:53"`,
 	} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("missing %q\n%s", want, conf)

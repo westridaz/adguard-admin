@@ -43,10 +43,54 @@ func Valid(resp []byte, id uint16) bool {
 
 // Probe sends a query to addr and waits up to timeout for a valid answer.
 func Probe(addr, name string, timeout time.Duration) error {
+	return ProbeAvoiding(addr, name, timeout, nil)
+}
+
+// SourceFor picks the local address to send to target from when the kernel's own
+// choice would be one of avoid (a virtual IP this host holds). It returns nil to
+// leave the choice to the kernel: target is not IPv6, or nothing better exists.
+func SourceFor(target net.IP, avoid []net.IP, addrs []net.Addr) net.IP {
+	if target == nil || target.To4() != nil || len(avoid) == 0 {
+		return nil
+	}
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok || ipn.IP.To4() != nil || !ipn.IP.IsGlobalUnicast() {
+			continue
+		}
+		skip := false
+		for _, v := range avoid {
+			if v.Equal(ipn.IP) {
+				skip = true
+			}
+		}
+		if !skip && ipn.Contains(target) {
+			return ipn.IP
+		}
+	}
+	return nil
+}
+
+// ProbeAvoiding is Probe, but never sends from one of the avoid addresses. A
+// load-balancer director holds its VIP on the same network card as its real
+// address; if the VIP became the source, a backend that holds the VIP on lo
+// would reply to itself and the probe would time out.
+func ProbeAvoiding(addr, name string, timeout time.Duration, avoid []net.IP) error {
 	if name == "" {
 		name = "a.root-servers.net."
 	}
-	conn, err := net.DialTimeout("udp", addr, timeout)
+	d := net.Dialer{Timeout: timeout}
+	if host, port, err := net.SplitHostPort(addr); err == nil && len(avoid) > 0 {
+		if ta := net.ParseIP(host); ta != nil {
+			if addrs, err := net.InterfaceAddrs(); err == nil {
+				if src := SourceFor(ta, avoid, addrs); src != nil {
+					d.LocalAddr = &net.UDPAddr{IP: src}
+				}
+			}
+		}
+		_ = port
+	}
+	conn, err := d.Dial("udp", addr)
 	if err != nil {
 		return err
 	}

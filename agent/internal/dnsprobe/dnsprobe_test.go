@@ -54,3 +54,26 @@ func TestProbeAgainstUDPEcho(t *testing.T) {
 		t.Fatal("expected failure against a closed port")
 	}
 }
+
+func TestSourceForSkipsTheVIP(t *testing.T) {
+	mk := func(s string) net.Addr {
+		ip, n, _ := net.ParseCIDR(s)
+		n.IP = ip
+		return n
+	}
+	addrs := []net.Addr{mk("fe80::1/64"), mk("2001:db8::166/64"), mk("2001:db8::16/64"), mk("10.0.0.5/24")}
+	vip := net.ParseIP("2001:db8::166")
+	got := SourceFor(net.ParseIP("2001:db8::26"), []net.IP{vip}, addrs)
+	if got == nil || !got.Equal(net.ParseIP("2001:db8::16")) {
+		t.Fatalf("got %v, want the real address ::16", got)
+	}
+	if SourceFor(net.ParseIP("10.0.0.9"), []net.IP{vip}, addrs) != nil {
+		t.Fatal("IPv4 targets are left to the kernel")
+	}
+	if SourceFor(net.ParseIP("2001:db8::26"), nil, addrs) != nil {
+		t.Fatal("nothing to avoid, nothing to choose")
+	}
+	if SourceFor(net.ParseIP("2001:dead::26"), []net.IP{vip}, addrs) != nil {
+		t.Fatal("no address on the target's network: leave it to the kernel")
+	}
+}

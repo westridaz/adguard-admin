@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,7 +35,7 @@ Usage:
   adguard-admin-agent version
   adguard-admin-agent enroll --url <control plane> --token <token> [--listen 0.0.0.0:8443] [--address <ip>] [--name <name>]
   adguard-admin-agent serve
-  adguard-admin-agent probe-dns <host:port>
+  adguard-admin-agent probe-dns [--avoid <addr>[,<addr>]] <host:port>
 
 Global flags (also AGENT_CONFIG_DIR / AGENT_STATE_DIR):
   --config-dir   default %s
@@ -68,12 +70,19 @@ func main() {
 		fs := flag.NewFlagSet("probe-dns", flag.ExitOnError)
 		name := fs.String("name", "a.root-servers.net.", "query name")
 		timeout := fs.Duration("timeout", 2*time.Second, "timeout")
+		avoidFlag := fs.String("avoid", "", "comma-separated local addresses never to send from (virtual IPs)")
 		_ = fs.Parse(os.Args[2:])
+		var avoid []net.IP
+		for _, a := range strings.Split(*avoidFlag, ",") {
+			if ip := net.ParseIP(strings.TrimSpace(a)); ip != nil {
+				avoid = append(avoid, ip)
+			}
+		}
 		if fs.NArg() != 1 {
 			fmt.Fprintln(os.Stderr, "probe-dns needs one host:port argument")
 			os.Exit(2)
 		}
-		if err := dnsprobe.Probe(fs.Arg(0), *name, *timeout); err != nil {
+		if err := dnsprobe.ProbeAvoiding(fs.Arg(0), *name, *timeout, avoid); err != nil {
 			fmt.Fprintln(os.Stderr, "probe failed:", err)
 			os.Exit(1)
 		}

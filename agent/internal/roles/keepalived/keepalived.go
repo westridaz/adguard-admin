@@ -514,7 +514,14 @@ func renderIPVSFamily(b *strings.Builder, v *IPVSSpec, fam ipvsFamily) {
 				fmt.Fprintf(b, "    weight %d\n", be.Weight)
 				b.WriteString("    inhibit_on_failure\n")
 				b.WriteString("    MISC_CHECK {\n")
-				fmt.Fprintf(b, "      misc_path \"%s probe-dns %s\"\n", ProbeBinary, net.JoinHostPort(address, strconv.Itoa(be.Port)))
+				// The director holds the IPv6 VIP on its own interface, and Linux may pick it as the
+				// source of the probe; the backend holds the same VIP on lo and would answer itself.
+				// So an IPv6 probe is told which address to avoid.
+				avoid := ""
+				if strings.Contains(fam.vip, ":") {
+					avoid = "--avoid " + strings.SplitN(fam.vip, "/", 2)[0] + " "
+				}
+				fmt.Fprintf(b, "      misc_path \"%s probe-dns %s%s\"\n", ProbeBinary, avoid, net.JoinHostPort(address, strconv.Itoa(be.Port)))
 				fmt.Fprintf(b, "      misc_timeout %d\n", v.Check.TimeoutS)
 				fmt.Fprintf(b, "      retry %d\n", v.Check.Retry)
 				b.WriteString("      delay_before_retry 1\n")
