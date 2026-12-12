@@ -71,6 +71,7 @@ _ADDED_COLUMNS = {
         "dns_port": "INTEGER DEFAULT 53",
         "address6": "TEXT",
         "expose_web_ui": "BOOLEAN DEFAULT 0",
+        "web_port": "INTEGER DEFAULT 3000",
         "agent_state": "JSON",
         "password_hash": "TEXT",
         "password_next_enc": "TEXT",

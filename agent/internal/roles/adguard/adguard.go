@@ -323,6 +323,12 @@ func (r *Role) convergeDocker(ctx context.Context, s *Spec, hash string, report 
 // wizard cannot express (several DNS bind addresses, a changed port later) is
 // applied to AdGuardHome.yaml in the conf volume, as the native path does.
 func (r *Role) convergeHostNetwork(ctx context.Context, s *Spec, report roles.Reporter) (roles.Outcome, error) {
+	// An instance that was configured earlier may still listen on its old web
+	// address (a changed web port, say), where nothing below could find it.
+	// Fix the file first; a fresh instance has no file yet and is skipped.
+	if err := r.fixConfiguredBinds(ctx, s, report); err != nil {
+		return roles.Outcome{}, err
+	}
 	if err := r.waitWebAny(ctx, r.WizardBase, s.LocalBase()); err != nil {
 		return roles.Outcome{}, err
 	}
@@ -369,6 +375,36 @@ func (r *Role) convergeHostNetwork(ctx context.Context, s *Spec, report roles.Re
 		return roles.Outcome{}, err
 	}
 	return roles.Outcome{Version: version, Enabled: true}, nil
+}
+
+// fixConfiguredBinds applies the spec's listen addresses to an already
+// configured container's AdGuardHome.yaml, restarting it when they differ.
+func (r *Role) fixConfiguredBinds(ctx context.Context, s *Spec, report roles.Reporter) error {
+	yamlPath, err := r.confVolumeYAML(ctx)
+	if err != nil {
+		return nil // no volume yet: a fresh install
+	}
+	raw, err := os.ReadFile(yamlPath)
+	if err != nil {
+		return nil // no file yet: the wizard has not run
+	}
+	have, err := aghyaml.Read(raw)
+	if err != nil || have.HTTPAddress == "" {
+		return nil
+	}
+	want := aghyaml.Binds{DNSBindHosts: s.DNSBind, DNSPort: s.DNSPort, HTTPAddress: net.JoinHostPort(s.WebBind, strconv.Itoa(s.WebPort))}
+	if sameBinds(have, want) {
+		return nil
+	}
+	report("configuring", "applying listen addresses")
+	if _, _, err := r.Host.R.Run(ctx, "docker", "stop", ContainerName); err != nil {
+		return err
+	}
+	werr := aghyaml.ApplyFile(yamlPath, want)
+	if _, _, serr := r.Host.R.Run(ctx, "docker", "start", ContainerName); serr != nil && werr == nil {
+		werr = serr
+	}
+	return werr
 }
 
 // confVolumeYAML is the path of AdGuardHome.yaml inside the conf volume, as

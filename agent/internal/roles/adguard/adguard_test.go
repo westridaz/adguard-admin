@@ -445,3 +445,29 @@ func TestDecodePasswordHash(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredInstanceIsMovedToANewWebPort(t *testing.T) {
+	yamlPath := filepath.Join(t.TempDir(), "AdGuardHome.yaml")
+	port, _ := configuredMock(t, yamlPath)
+	// The instance was set up on the old address; the spec now wants `port`.
+	old := "http:\n  address: 127.0.0.1:3000\nusers:\n  - name: admin\n    password: $2a$10$x\ndns:\n  bind_hosts:\n    - 0.0.0.0\n  port: 53\n"
+	if err := os.WriteFile(yamlPath, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake, _ := hostFake(filepath.Dir(yamlPath))
+	r := quietRole(fake)
+	r.WizardBase = "http://127.0.0.1:1" // nothing listens on the old address any more
+	s := &Spec{Enabled: true, InstallMethod: "docker", Image: DefaultImage, WebBind: "127.0.0.1", WebPort: port,
+		DNSBind: []string{"0.0.0.0"}, DNSPort: 53, AdminUsername: "admin", AdminPassword: "oldpw", Network: "host"}
+	if _, err := r.Converge(context.Background(), s, "h1", func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(yamlPath)
+	if !strings.Contains(string(raw), "127.0.0.1:"+strconv.Itoa(port)) || strings.Contains(string(raw), ":3000") {
+		t.Fatalf("web address not moved:\n%s", raw)
+	}
+	calls := strings.Join(dockerCalls(fake), "|")
+	if !strings.Contains(calls, "docker stop adguardhome|docker start adguardhome") {
+		t.Fatalf("expected a restart around the edit: %s", calls)
+	}
+}

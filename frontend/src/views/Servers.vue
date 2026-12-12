@@ -135,7 +135,7 @@ function openEdit(s) {
                  manage_filtering: s.manage_filtering, manage_settings: s.manage_settings,
                  manage_clients: s.manage_clients, manage_dhcp: s.manage_dhcp, auto_update: s.auto_update,
                  install_method: s.install_method, agent_id: s.agent_id || null,
-                 dns_port: s.dns_port ?? 53, expose_web_ui: !!s.expose_web_ui, address6: s.address6 || '' }
+                 dns_port: s.dns_port ?? 53, web_port: s.web_port ?? 3000, expose_web_ui: !!s.expose_web_ui, address6: s.address6 || '' }
   error.value = ''
   showModal.value = true
 }
@@ -165,6 +165,7 @@ async function save() {
     for (const k of ['url', 'username']) delete payload[k]
   } else {
     delete payload.dns_port
+    delete payload.web_port
     delete payload.expose_web_ui
   }
   delete payload.agent_id
@@ -540,6 +541,11 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
           </label>
           <div class="hint">Off keeps it on loopback; you still reach it through <strong>Open UI</strong> here.</div>
         </div>
+      </div>
+      <div class="form-row">
+        <label>Web UI port</label>
+        <input v-model.number="form.web_port" type="number" min="1" max="65535" />
+        <div class="hint">3000 is AdGuard's default; use 80 to browse to <span class="mono">http://host/</span>. The port must be free on the host. Changing it restarts AdGuard there.</div>
       </div>
       <div class="form-row">
         <label>IPv6 address (optional)</label>

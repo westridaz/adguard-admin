@@ -539,3 +539,17 @@ def test_provision_token_can_carry_the_admin_password(client, editor_headers, se
     other = [x for x in rows if x.name == "b"][0]
     assert len(decrypt_secret(other.admin_password_enc)) >= 18
     assert client.post("/api/provision/tokens", json={"name": "c", "admin_password": "short"}, headers=editor_headers).status_code == 422
+
+
+def test_managed_server_web_port_is_editable_and_reaches_the_spec(client, editor_headers, session, zone):
+    from app import hosts
+
+    agent = make_agent(session, zone=zone)
+    s = make_server(session, "dns-a", zone, agent)
+    assert s.web_port == 3000
+    r = client.patch(f"/api/servers/{s.id}", json={"web_port": 80}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["web_port"] == 80
+    assert client.patch(f"/api/servers/{s.id}", json={"web_port": 0}, headers=editor_headers).status_code == 422
+    session.expire_all()
+    spec = hosts.adguard_spec(session.get(Server, s.id), colocated=False, password="pw")
+    assert spec["web_port"] == 80

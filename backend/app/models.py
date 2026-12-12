@@ -197,6 +197,9 @@ class Server(SQLModel, table=True):
     # Publish AdGuard's own web UI on the host's LAN address (0.0.0.0) instead of
     # keeping it on loopback behind the agent. Off by default.
     expose_web_ui: bool = False
+    # Port AdGuard's web UI listens on (on the host's loopback, or its LAN
+    # address when exposed). 3000 is AdGuard's default.
+    web_port: int = 3000
     # IPv6 address a balancer in IPVS mode reaches this backend on, when the
     # one the agent detects is not the right one. Empty = detect.
     address6: Optional[str] = None

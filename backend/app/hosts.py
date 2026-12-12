@@ -179,7 +179,7 @@ def adguard_spec(server: Server, *, colocated: bool, password: str | None, ipvs:
         # native install and the agent manages the binds in its config file.
         "network": "host",
         "web_bind": "0.0.0.0" if server.expose_web_ui else "127.0.0.1",
-        "web_port": 3000,
+        "web_port": int(server.web_port or 3000),
         "dns_bind": dns_bind,
         "dns_port": dns_port,
         "admin_username": server.username or "admin",

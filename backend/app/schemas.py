@@ -174,6 +174,7 @@ class ServerRead(BaseModel):
     agent_id: Optional[int] = None
     dns_port: int = 53
     expose_web_ui: bool = False
+    web_port: int = 3000
     address6: Optional[str] = None
     agent_state: Optional[dict] = None
     lb_state: Optional[dict] = None
@@ -257,6 +258,7 @@ class ServerUpdate(BaseModel):
     install_method: Optional[InstallMethod] = None
     dns_port: Optional[int] = None
     expose_web_ui: Optional[bool] = None
+    web_port: Optional[int] = Field(default=None, ge=1, le=65535)
     address6: Optional[str] = None
 
     @field_validator("address6")
