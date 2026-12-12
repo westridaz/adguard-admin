@@ -11,6 +11,7 @@ import { syncActivity, onSyncSettled } from '../syncActivity'
 import Icon from '../components/Icon.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
 import SeriesChart from '../components/SeriesChart.vue'
+import { t, tn, localeTag } from '../i18n'
 
 const auth = useAuth()
 const stats = ref(null)
@@ -31,11 +32,11 @@ const msg = ref('')
 const loading = ref(true)
 let timer = null
 
-const SERIES = [
-  { key: 'qps', label: 'Queries/s', color: 'var(--chart-queries)' },
-  { key: 'bps', label: 'Blocked/s', color: 'var(--chart-blocked)' },
-]
-const RANGES = [['1h', '1 hour'], ['6h', '6 hours'], ['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days']]
+const SERIES = computed(() => [
+  { key: 'qps', label: t('Queries/s'), color: 'var(--chart-queries)' },
+  { key: 'bps', label: t('Blocked/s'), color: 'var(--chart-blocked)' },
+])
+const RANGES = computed(() => [['1h', t('1 hour')], ['6h', t('6 hours')], ['24h', t('24 hours')], ['7d', t('7 days')], ['30d', t('30 days')]])
 const RANGE_SECONDS = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 2592000 }
 
 async function loadBase() {
@@ -72,18 +73,20 @@ async function syncNow() {
   msg.value = ''
   try {
     await api.post('/sync/run')
-    msg.value = 'Sync started: every server is being checked and repaired.'
+    msg.value = t('Sync started: every server is being checked and repaired.')
+    syncMsg = msg.value
   } catch (e) {
-    msg.value = e.response?.data?.detail || 'Sync failed to start'
+    msg.value = e.response?.data?.detail || t('Sync failed to start')
   } finally {
     starting.value = false
   }
 }
 
 let unsubscribe = null
+let syncMsg = ''
 onMounted(async () => {
   unsubscribe = onSyncSettled(() => {
-    if (msg.value.startsWith('Sync started')) msg.value = 'Sync complete'
+    if (syncMsg && msg.value === syncMsg) msg.value = t('Sync complete')
     refresh()
   })
   await refresh()
@@ -118,13 +121,13 @@ function zoneCard(z) {
     serversOnline: zoneServers.filter((s) => s.status === 'online').length,
   }
 }
-const num = (n) => (n == null ? '—' : Number(n).toLocaleString())
+const num = (n) => (n == null ? '—' : Number(n).toLocaleString(localeTag()))
 const fixed = (n, d = 1) => (n == null ? '—' : Number(n).toFixed(d))
-function fmt(d) { return d ? new Date(d).toLocaleString() : '—' }
+function fmt(d) { return d ? new Date(d).toLocaleString(localeTag()) : '—' }
 function ago(d) {
   if (!d) return '—'
   const s = Math.max(0, (Date.now() - new Date(d).getTime()) / 1000)
-  return s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`
+  return s < 90 ? t('{n} s ago', { n: Math.round(s) }) : s < 5400 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
 }
 const critical = computed(() => attention.value.filter((i) => i.severity === 'critical').length)
 const warnings = computed(() => attention.value.filter((i) => i.severity === 'warning').length)
@@ -133,40 +136,40 @@ const tiles = computed(() => {
   const s = stats.value || {}
   const f = overview.value?.fleet
   const list = [
-    { label: 'Servers online', value: s.servers_online ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'servers' },
-    { label: 'Servers in sync', value: s.servers_in_sync ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'check' },
+    { label: t('Servers online'), value: s.servers_online ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'servers' },
+    { label: t('Servers in sync'), value: s.servers_in_sync ?? 0, of: s.servers ?? 0, link: '/servers', icon: 'check' },
   ]
-  if (s.agents != null) list.push({ label: 'Hosts online', value: s.agents_online ?? 0, of: s.agents, link: '/hosts', icon: 'hosts' })
-  if (s.load_balancers != null) list.push({ label: 'Balancers in sync', value: s.load_balancers_in_sync ?? 0, of: s.load_balancers, link: '/load-balancers', icon: 'balancers' })
+  if (s.agents != null) list.push({ label: t('Hosts online'), value: s.agents_online ?? 0, of: s.agents, link: '/hosts', icon: 'hosts' })
+  if (s.load_balancers != null) list.push({ label: t('Balancers in sync'), value: s.load_balancers_in_sync ?? 0, of: s.load_balancers, link: '/load-balancers', icon: 'balancers' })
   const on = listSources.value.filter((x) => x.enabled)
-  if (on.length) list.push({ label: 'Sources', value: on.filter((x) => x.last_ok_at && !x.last_error).length, of: on.length, link: '/lists/sources', icon: 'lists' })
-  list.push({ label: 'Queries/s now', value: f?.qps == null ? '—' : fixed(f.qps), link: '/traffic', icon: 'traffic' })
-  list.push({ label: 'Blocked, last 24 h', value: f ? f.blocked_pct + '%' : '—', link: '/traffic', icon: 'filtering' })
+  if (on.length) list.push({ label: t('Sources'), value: on.filter((x) => x.last_ok_at && !x.last_error).length, of: on.length, link: '/lists/sources', icon: 'lists' })
+  list.push({ label: t('Queries/s now'), value: f?.qps == null ? '—' : fixed(f.qps), link: '/traffic', icon: 'traffic' })
+  list.push({ label: t('Blocked, last 24 h'), value: f ? f.blocked_pct + '%' : '—', link: '/traffic', icon: 'filtering' })
   return list
 })
-const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))
+const updatedAt = computed(() => (stats.value ? new Date().toLocaleString(localeTag(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))
 </script>
 
 <template>
   <div class="topbar">
     <div>
-      <h1>Overview</h1>
+      <h1>{{ t('Overview') }}</h1>
       <div class="subtitle">
-        <template v-if="updatedAt">Updated {{ updatedAt }}</template>
-        <template v-if="stats?.last_sync"> · last sync <span :title="fmt(stats.last_sync)">{{ ago(stats.last_sync) }}</span></template>
+        <template v-if="updatedAt">{{ t('Updated {when}', { when: updatedAt }) }}</template>
+        <template v-if="stats?.last_sync"> · {{ t('last sync') }} <span :title="fmt(stats.last_sync)">{{ ago(stats.last_sync) }}</span></template>
       </div>
     </div>
     <div class="flex" style="gap:10px;align-items:center">
       <button v-if="auth.isEditor" class="btn btn-primary" :disabled="syncing" @click="syncNow">
         <span v-if="syncing" class="spinner"></span>
-        <span>Sync now</span>
+        <span>{{ t('Sync now') }}</span>
       </button>
     </div>
   </div>
   <div class="content dash" v-if="stats">
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
 
-    <section class="stat-grid" aria-label="Fleet at a glance">
+    <section class="stat-grid" :aria-label="t('Fleet at a glance')">
       <component :is="t.link ? 'router-link' : 'div'" v-for="t in tiles" :key="t.label" :to="t.link" class="stat-tile">
         <Icon :name="t.icon" :size="22" class="stat-icon" />
         <span class="stat-label">{{ t.label }}</span>
@@ -175,15 +178,15 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { 
     </section>
 
     <!-- Needs attention: only when there is something to act on -->
-    <section v-if="attention.length" class="card attention" :class="critical ? 'has-critical' : 'has-warning'" aria-label="Needs attention">
+    <section v-if="attention.length" class="card attention" :class="critical ? 'has-critical' : 'has-warning'" :aria-label="t('Needs attention')">
       <div class="card-header">
-        <h2>Needs attention</h2>
-        <span class="muted">{{ critical }} critical, {{ warnings }} warning{{ warnings === 1 ? '' : 's' }}</span>
+        <h2>{{ t('Needs attention') }}</h2>
+        <span class="muted">{{ t('{n} critical', { n: critical }) }}, {{ tn('{n} warning', '{n} warnings', warnings) }}</span>
       </div>
       <div class="attention-list">
         <router-link v-for="(i, idx) in attention" :key="idx" :to="i.link" class="attention-item">
           <span class="sev-dot" :class="i.severity"></span>
-          <span class="attention-kind">{{ i.kind.replace('_', ' ') }}</span>
+          <span class="attention-kind">{{ t(i.kind.replace('_', ' ')) }}</span>
           <strong>{{ i.name }}</strong>
           <span class="attention-msg">{{ i.message }}</span>
         </router-link>
@@ -193,14 +196,14 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { 
     <!-- Zones as rows -->
     <section v-if="zones.length" class="card">
       <div class="card-header">
-        <h2>Zones</h2>
-        <router-link class="muted" to="/zones">Manage zones</router-link>
+        <h2>{{ t('Zones') }}</h2>
+        <router-link class="muted" to="/zones">{{ t('Manage zones') }}</router-link>
       </div>
       <table class="zone-table">
         <thead>
           <tr>
-            <th>Zone</th><th>Virtual IPs</th><th>VIP owner</th><th>Servers</th><th>Backends</th>
-            <th class="num">Queries/s</th><th class="num">Blocked, 24 h</th><th></th>
+            <th>{{ t('Zone') }}</th><th>{{ t('Virtual IPs') }}</th><th>{{ t('VIP owner') }}</th><th>{{ t('Servers') }}</th><th>{{ t('Backends') }}</th>
+            <th class="num">{{ t('Queries/s') }}</th><th class="num">{{ t('Blocked, 24 h') }}</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -214,13 +217,13 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { 
             <td>
               <div v-if="z.vip" class="mono vip-line"><span class="fam">v4</span>{{ z.vip }}</div>
               <div v-if="z.vip6" class="mono vip-line"><span class="fam">v6</span>{{ z.vip6 }}</div>
-              <span v-if="!z.vip && !z.vip6" class="muted">None</span>
+              <span v-if="!z.vip && !z.vip6" class="muted">{{ t('None') }}</span>
             </td>
             <td>
               <template v-if="z.vip || z.vip6">
                 <strong v-if="zoneCard(z).owner">{{ zoneCard(z).owner }}</strong>
-                <span v-else-if="!zoneCard(z).balancers" class="tone-amber">No balancer</span>
-                <span v-else class="tone-red">No owner</span>
+                <span v-else-if="!zoneCard(z).balancers" class="tone-amber">{{ t('No balancer') }}</span>
+                <span v-else class="tone-red">{{ t('No owner') }}</span>
               </template>
               <span v-else class="muted">—</span>
             </td>
@@ -235,8 +238,8 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { 
             <td class="num">{{ zoneCard(z).traffic ? zoneCard(z).traffic.blocked_pct + '%' : '—' }}</td>
             <td>
               <div class="row-actions">
-                <router-link class="btn btn-sm" :to="{ path: '/traffic', query: { zone: z.id } }">Traffic</router-link>
-                <router-link v-if="z.vip || z.vip6" class="btn btn-sm" to="/load-balancers">Balancers</router-link>
+                <router-link class="btn btn-sm" :to="{ path: '/traffic', query: { zone: z.id } }">{{ t('Traffic') }}</router-link>
+                <router-link v-if="z.vip || z.vip6" class="btn btn-sm" to="/load-balancers">{{ t('Balancers') }}</router-link>
               </div>
             </td>
           </tr>
@@ -245,33 +248,33 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString([], { 
     </section>
     <section v-else class="card">
       <div class="empty">
-        No zones yet. <router-link to="/zones">Create a zone</router-link> to group servers, records and a shared virtual IP.
+        {{ t('No zones yet.') }} <router-link to="/zones">{{ t('Create a zone') }}</router-link> {{ t('to group servers, records and a shared virtual IP.') }}
       </div>
     </section>
 
     <!-- Traffic -->
     <section class="card">
       <div class="card-header">
-        <h2>Traffic</h2>
+        <h2>{{ t('Traffic') }}</h2>
         <div class="filters">
-          <select v-model="chartZone" aria-label="Zone">
-            <option value="">All zones</option>
+          <select v-model="chartZone" :aria-label="t('Zone')">
+            <option value="">{{ t('All zones') }}</option>
             <option v-for="z in zones" :key="z.id" :value="String(z.id)">{{ z.name }}</option>
           </select>
-          <select v-model="range" aria-label="Time range">
+          <select v-model="range" :aria-label="t('Time range')">
             <option v-for="[v, l] in RANGES" :key="v" :value="v">{{ l }}</option>
           </select>
-          <router-link class="muted" to="/traffic">Top domains and clients</router-link>
+          <router-link class="muted" to="/traffic">{{ t('Top domains and clients') }}</router-link>
         </div>
       </div>
       <div class="chart-wrap">
         <SeriesChart :points="series?.points || []" :series="SERIES" :range-seconds="RANGE_SECONDS[range]" :height="320" />
         <div class="hint" style="margin-top:8px">
-          Fleet-wide, summed over {{ series?.entities ?? 0 }} server{{ series?.entities === 1 ? '' : 's' }}, one point per {{ series ? (series.step_s >= 3600 ? series.step_s / 3600 + ' h' : series.step_s / 60 + ' min') : '…' }}.
-          <span v-if="overview?.as_of">Latest sample {{ ago(overview.as_of) }}.</span>
+          {{ tn('Fleet-wide, summed over {n} server, one point per {step}.', 'Fleet-wide, summed over {n} servers, one point per {step}.', series?.entities ?? 0).replace('{step}', series ? (series.step_s >= 3600 ? series.step_s / 3600 + ' h' : series.step_s / 60 + ' min') : '…') }}
+          <span v-if="overview?.as_of">{{ t('Latest sample {when}.', { when: ago(overview.as_of) }) }}</span>
         </div>
       </div>
     </section>
   </div>
-  <div v-else-if="!loading" class="content"><div class="empty">Could not load the dashboard.</div></div>
+  <div v-else-if="!loading" class="content"><div class="empty">{{ t('Could not load the dashboard.') }}</div></div>
 </template>
