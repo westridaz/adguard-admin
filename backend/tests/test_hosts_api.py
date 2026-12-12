@@ -319,8 +319,9 @@ def test_ipvs_mode_needs_vip_and_one_mode_per_zone(client, editor_headers, sessi
     assert r.status_code == 409 and "ipvs mode" in r.json()["detail"]
     r = client.post("/api/load-balancers", json={"name": "lb-b", "zone_id": zone.id, "agent_id": agent_b.id, "mode": "ipvs"}, headers=editor_headers)
     assert r.status_code == 201
-    # Switching one of them alone is refused too.
-    assert client.patch(f"/api/load-balancers/{lb['id']}", json={"mode": "dnsdist"}, headers=editor_headers).status_code == 409
+    # Switching one of them switches the whole zone (a zone has one mode).
+    assert client.patch(f"/api/load-balancers/{lb['id']}", json={"mode": "dnsdist"}, headers=editor_headers).status_code == 200
+    assert {x["mode"] for x in client.get("/api/load-balancers", headers=editor_headers).json()} == {"dnsdist"}
 
 
 def test_ipvs_live_state_reads_keepalived_only(client, editor_headers, session, zone, stub):
@@ -440,3 +441,19 @@ def test_reinstall_is_admin_only_and_needs_an_agent(client, admin_headers, edito
     session.expire_all()
     s = session.get(Server, managed.id)
     assert s.status.value == "provisioning" and s.agent_state["message"] == "reinstall requested"
+
+
+def test_changing_mode_switches_every_balancer_in_the_zone(client, editor_headers, session, zone):
+    a1, a2 = make_agent(session, zone=zone), make_agent(session, zone=zone)
+    lb1, lb2 = make_lb(session, "lb1", zone, a1), make_lb(session, "lb2", zone, a2)
+    # IPVS needs a VIP on the zone
+    r = client.patch(f"/api/load-balancers/{lb1.id}", json={"mode": "ipvs"}, headers=editor_headers)
+    assert r.status_code == 400 and "VIP" in r.text
+    assert client.patch(f"/api/zones/{zone.id}", json={"vip": "10.0.0.53/24"}, headers=editor_headers).status_code == 200
+    r = client.patch(f"/api/load-balancers/{lb1.id}", json={"mode": "ipvs"}, headers=editor_headers)
+    assert r.status_code == 200 and r.json()["mode"] == "ipvs"
+    modes = {x["name"]: x["mode"] for x in client.get("/api/load-balancers", headers=editor_headers).json()}
+    assert modes == {"lb1": "ipvs", "lb2": "ipvs"}
+    # and back
+    assert client.patch(f"/api/load-balancers/{lb2.id}", json={"mode": "dnsdist"}, headers=editor_headers).status_code == 200
+    assert {x["mode"] for x in client.get("/api/load-balancers", headers=editor_headers).json()} == {"dnsdist"}

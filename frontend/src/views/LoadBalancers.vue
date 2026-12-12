@@ -757,9 +757,12 @@ onMounted(load)
     </div>
     <div class="form-row" style="margin-top:12px">
       <label>Mode</label>
-      <select v-model="form.mode" :disabled="!!editing">
+      <select v-model="form.mode">
         <option v-for="m in MODES" :key="m.value" :value="m.value">{{ m.label }} — {{ m.hint }}</option>
       </select>
+      <div v-if="editing && form.mode !== editing.mode" class="hint" style="color:var(--amber, #b7791f)">
+        Saving switches every balancer in this zone to {{ form.mode === 'ipvs' ? 'IPVS' : 'dnsdist' }}. The hosts stop the old role and start the new one on their next sync.
+      </div>
       <div class="hint">
         <template v-if="formIpvs">
           keepalived programs the kernel's IPVS table on the VIP owner and routes each query to a backend by MAC; the backend replies to the client directly, so AdGuard logs the real client.

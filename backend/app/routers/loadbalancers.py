@@ -81,7 +81,9 @@ def to_read(session, lb: LoadBalancer) -> LoadBalancerRead:
     return LoadBalancerRead(**data)
 
 
-def _validate_refs(session, zone_id, agent_id, mode: LbMode, *, exclude_lb_id: int | None = None) -> None:
+def _validate_refs(
+    session, zone_id, agent_id, mode: LbMode, *, exclude_lb_id: int | None = None, check_zone_mode: bool = True,
+) -> None:
     if zone_id is None:
         raise HTTPException(status_code=400, detail="A load balancer needs a zone: its backends are the zone's servers")
     zone = session.get(Zone, zone_id)
@@ -94,7 +96,10 @@ def _validate_refs(session, zone_id, agent_id, mode: LbMode, *, exclude_lb_id: i
         stmt = stmt.where(LoadBalancer.id != exclude_lb_id)
     if session.exec(stmt).first():
         raise HTTPException(status_code=409, detail="That host already runs a load balancer")
-    validate_zone_mode(session, zone, mode, exclude_lb_id=exclude_lb_id)
+    if check_zone_mode:
+        validate_zone_mode(session, zone, mode, exclude_lb_id=exclude_lb_id)
+    elif mode == LbMode.ipvs and not (zone.vip or zone.vip6):
+        raise HTTPException(status_code=400, detail="IPVS direct routing needs a VIP on the zone")
 
 
 def validate_zone_mode(session, zone: Zone, mode: LbMode, *, exclude_lb_id: int | None = None) -> None:
@@ -140,8 +145,16 @@ def update_load_balancer(lb_id: int, payload: LoadBalancerUpdate, _: RequireEdit
     zone_id = data.get("zone_id", lb.zone_id)
     agent_id = data.get("agent_id", lb.agent_id)
     mode = data.get("mode") or lb.mode
+    # Changing the mode of a balancer that stays in its zone switches every balancer in
+    # that zone: a zone has one mode, so they cannot be changed one at a time.
+    switch_zone = "mode" in data and data["mode"] and data["mode"] != lb.mode and zone_id == lb.zone_id
     if "zone_id" in data or "agent_id" in data or "mode" in data:
-        _validate_refs(session, zone_id, agent_id, mode, exclude_lb_id=lb.id)
+        _validate_refs(session, zone_id, agent_id, mode, exclude_lb_id=lb.id, check_zone_mode=not switch_zone)
+    if switch_zone:
+        for other in session.exec(select(LoadBalancer).where(LoadBalancer.zone_id == lb.zone_id, LoadBalancer.id != lb.id)).all():
+            other.mode = mode
+            other.in_sync = False
+            session.add(other)
     for key, value in data.items():
         if value is None and key not in ("zone_id",):
             continue

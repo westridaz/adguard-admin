@@ -21,7 +21,8 @@ There are two balancing modes. Every balancer in a zone uses the same one.
 
 Pick **dnsdist** when a zone spans routers or you want per-query insight. Pick
 **IPVS** when a zone is one flat segment and client identity in AdGuard matters.
-Switching a zone's mode later is a normal edit: the agents stand the old role
+Switching a zone's mode later is a normal edit (Load Balancers → Edit → Mode; it switches every
+balancer in the zone at once): the agents stand the old role
 down and bring the new one up on the next cycle.
 
 
