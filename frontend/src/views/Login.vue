@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import Icon from '../components/Icon.vue'
 import ThemeSwitch from '../components/ThemeSwitch.vue'
 import LangPicker from '../components/LangPicker.vue'
 import { t, localeTag } from '../i18n'
@@ -110,8 +111,12 @@ function oidcLogin() {
           <div class="login-list-n" :class="{ allow: l.kind === 'allowlist' }">{{ num(l.domains) }}</div>
           <div class="login-list-what">{{ t(l.kind === 'allowlist' ? 'Exception rules' : 'Blocking rules') }}</div>
           <div class="login-list-actions">
-            <button type="button" class="btn btn-sm" @click="copy(l)">{{ copied === l.slug ? t('Copied!') : t('Copy address') }}</button>
-            <a class="btn btn-sm" :href="l.url" target="_blank" rel="noopener">{{ t('Open') }}</a>
+            <button type="button" class="btn btn-sm" :title="t('Copy address')" @click="copy(l)">
+              <Icon :name="copied === l.slug ? 'check' : 'copy'" :size="14" />{{ copied === l.slug ? t('Copied!') : t('Copy') }}
+            </button>
+            <a class="btn btn-sm" :href="l.url" :title="t('Open in a new tab')" target="_blank" rel="noopener">
+              {{ t('Open') }}<Icon name="external" :size="14" />
+            </a>
           </div>
           <dl class="login-list-meta">
             <div><dt>{{ t('Last updated') }}</dt><dd>{{ when(l.last_updated) }}</dd></div>

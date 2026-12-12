@@ -792,9 +792,12 @@ a.stat-tile:hover { background: var(--hover); }
 /* Sign-in page with the public lists beside it */
 .login-wrap.split {
   display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 760px); gap: 28px;
-  justify-content: center; align-items: center; justify-items: stretch; padding: 32px 20px;
+  justify-content: center; align-content: center; align-items: stretch; justify-items: stretch; padding: 32px 20px;
 }
-.login-wrap.split .login-card { width: 100%; }
+.login-wrap.split .login-card { width: 100%; display: flex; flex-direction: column; }
+.login-wrap.split .login-tools { margin-top: auto; }
+.login-wrap.split .login-card > :nth-last-child(2) { margin-bottom: 22px; }
+.login-list-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .login-lists { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 24px; }
 .login-lists h2 { font-size: 16px; margin: 0 0 16px; }
 .login-list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
