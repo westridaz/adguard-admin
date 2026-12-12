@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import api from '../api'
+import { t, tn, localeTag } from '../i18n'
 
 const entries = ref([])
 const zones = ref([])
@@ -127,13 +128,13 @@ watch(filterZone, () => { filterServer.value = '' })
 watch([filterZone, filterServer, status, limit], load)
 
 // Debounce search typing.
-let t
-watch(search, () => { clearTimeout(t); t = setTimeout(load, 400) })
+let debounce
+watch(search, () => { clearTimeout(debounce); debounce = setTimeout(load, 400) })
 
 function fmt(d) {
   if (!d) return '—'
   const dt = new Date(d)
-  return dt.toLocaleTimeString() + ' ' + dt.toLocaleDateString()
+  return dt.toLocaleTimeString(localeTag()) + ' ' + dt.toLocaleDateString(localeTag())
 }
 
 onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
@@ -141,28 +142,28 @@ onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
 
 <template>
   <div class="topbar">
-    <h1>Query Log</h1>
-    <label class="live-toggle" title="Re-read the query logs every 3 seconds">
-      <input type="checkbox" v-model="live" /> Live
+    <h1>{{ t('Query Log') }}</h1>
+    <label class="live-toggle" :title="t('Re-read the query logs every 3 seconds')">
+      <input type="checkbox" v-model="live" /> {{ t('Live') }}
     </label>
     <button class="btn btn-primary" :disabled="loading" @click="load()">
-      <span v-if="loading" class="spinner"></span><span>Refresh</span>
+      <span v-if="loading" class="spinner"></span><span>{{ t('Refresh') }}</span>
     </button>
   </div>
   <div class="content">
     <div class="toolbar">
       <div class="filters">
-        <input v-model="search" placeholder="Search domain or client…" style="min-width:240px" />
+        <input v-model="search" :placeholder="t('Search domain or client…')" style="min-width:240px" />
         <select v-model="filterZone">
-          <option value="">All zones</option>
+          <option value="">{{ t('All zones') }}</option>
           <option v-for="z in zones" :key="z.id" :value="String(z.id)">{{ z.name }}</option>
         </select>
         <select v-model="filterServer">
-          <option value="">All servers</option>
+          <option value="">{{ t('All servers') }}</option>
           <option v-for="s in serverOptions" :key="s.id" :value="String(s.id)">{{ s.name }}</option>
         </select>
         <select v-model="status">
-          <option v-for="[v, label] in STATUSES" :key="v" :value="v">{{ label }}</option>
+          <option v-for="[v, label] in STATUSES" :key="v" :value="v">{{ t(label) }}</option>
         </select>
         <select v-model.number="limit">
           <option :value="50">50</option><option :value="100">100</option>
@@ -170,8 +171,8 @@ onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
         </select>
       </div>
       <span class="muted">
-        {{ entries.length }} shown · {{ meta.servers_queried }} servers
-        <button class="link-btn" @click="resetWidths">reset columns</button>
+        {{ t('{n} shown', { n: entries.length }) }} · {{ tn('{n} server', '{n} servers', meta.servers_queried) }}
+        <button class="link-btn" @click="resetWidths">{{ t('reset columns') }}</button>
       </span>
     </div>
 
@@ -182,7 +183,7 @@ onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
         </colgroup>
         <thead><tr>
           <th v-for="(c, i) in COLUMNS" :key="c.key" :style="c.align ? { textAlign: c.align } : null">
-            <span>{{ c.label }}</span>
+            <span>{{ t(c.label) }}</span>
             <span v-if="i < COLUMNS.length - 1" class="col-resizer"
                   @mousedown="startResize($event, i)" @touchstart="startResize($event, i)"></span>
           </th>
@@ -197,25 +198,25 @@ onMounted(async () => { await loadFilters(); await load(); setLiveTimer() })
             </td>
             <td class="mono domain" :title="e.question">
               <strong>{{ e.question }}</strong>
-              <span v-if="e.cached" class="badge offline" style="margin-left:6px">cached</span>
+              <span v-if="e.cached" class="badge offline" style="margin-left:6px">{{ t('cached') }}</span>
             </td>
             <td class="muted">{{ e.type }}</td>
             <td style="white-space:nowrap">
-              <span v-if="e.blocked" class="badge error">blocked</span>
-              <span v-else-if="e.reason && e.reason.startsWith('Rewrite')" class="badge global">rewritten</span>
-              <span v-else class="badge synced">ok</span>
+              <span v-if="e.blocked" class="badge error">{{ t('blocked') }}</span>
+              <span v-else-if="e.reason && e.reason.startsWith('Rewrite')" class="badge global">{{ t('rewritten') }}</span>
+              <span v-else class="badge synced">{{ t('ok') }}</span>
             </td>
             <td class="mono muted clip" :title="e.answer">{{ e.answer }}</td>
             <td class="mono muted clip" :title="e.upstream">{{ e.upstream }}</td>
             <td class="muted" style="text-align:right">{{ e.elapsed_ms ? Number(e.elapsed_ms).toFixed(1) : '' }}</td>
           </tr>
-          <tr v-if="!entries.length"><td colspan="9" class="empty">{{ loading ? 'Loading…' : 'No queries match.' }}</td></tr>
+          <tr v-if="!entries.length"><td colspan="9" class="empty">{{ loading ? t('Loading…') : t('No queries match.') }}</td></tr>
         </tbody>
       </table>
     </div>
     <p class="hint" style="margin-top:10px">
-      Combined view shows the most recent {{ limit }} queries from each selected server, merged by time.
-      Drag a column edge to resize; hover a truncated cell to see its full value.
+      {{ t('Combined view shows the most recent {n} queries from each selected server, merged by time.', { n: limit }) }}
+      {{ t('Drag a column edge to resize; hover a truncated cell to see its full value.') }}
     </p>
   </div>
 </template>
