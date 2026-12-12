@@ -21,6 +21,26 @@ logger = logging.getLogger("adguard_admin.lists")
 
 RETRY_AFTER = timedelta(minutes=5)
 
+# The lists a new install starts with. Empty and switched off, so nothing changes on any
+# server until you add sources and choose where a list applies.
+STARTER_LISTS = (
+    ("block-all", "Block All", "Everything you want blocked. Add sources to it.", FilterKind.blocklist, False),
+    ("managed-blocklist", "Managed Blocklist", "Domains you block by hand (Domains I always block).", FilterKind.blocklist, True),
+    ("allow-all", "Allow All", "Everything you want allowed. Add sources to it.", FilterKind.allowlist, False),
+    ("managed-allowlist", "Managed Allowlist", "Domains you allow by hand (Domains I always allow).", FilterKind.allowlist, True),
+)
+
+
+def ensure_starter_lists(session: Session) -> None:
+    """On a first start (no lists at all) create the four starter lists. Never again
+    after that, so deleting one keeps it deleted."""
+    if session.exec(select(DomainList).limit(1)).first() is not None:
+        return
+    for slug, name, desc, kind, local in STARTER_LISTS:
+        session.add(DomainList(slug=slug, name=name, description=desc, kind=kind, include_local=local, enabled=False))
+    session.commit()
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 

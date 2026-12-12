@@ -179,6 +179,8 @@ async def lifespan(app: FastAPI):
     init_db()
     bootstrap_admin()
     prepare_pki()
+    with Session(engine) as _s:
+        lists_engine.ensure_starter_lists(_s)
     sync_manager.start()
     update_manager.start()
     lists_task = asyncio.create_task(lists_engine.refresh_loop())

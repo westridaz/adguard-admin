@@ -14,7 +14,10 @@ Source (a web address)  ──►  List (what you publish)  ──►  Servers
 - A **list** is built from one or more sources, with duplicates removed. It gets its own
   address, and you pick where it applies.
 
-Nothing is pre-made: a fresh install has no sources and no lists.
+No sources are pre-made. A new install starts with four empty lists, all switched off:
+**Block All**, **Managed Blocklist**, **Allow All** and **Managed Allowlist**. The two
+"Managed" ones include your own domains. They are only created on the very first start, so
+if you delete one it stays deleted.
 
 ## Sources
 
@@ -74,8 +77,7 @@ unique domains, expires, homepage, generator) followed by one rule per domain. B
 use `||example.com^`, allowlists `@@||example.com^`. The files are served without
 logging in, so anyone who can reach the app can read them. They contain domains only.
 
-`block-all`, `managed-blocklist`, `allow-all` and `managed-allowlist` are always shown at
-the top if they exist.
+These four are always shown at the top while they exist.
 
 ## Domains
 

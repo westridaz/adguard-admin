@@ -405,3 +405,16 @@ def test_private_sources_only_when_allowed(monkeypatch):
         custom._check_public("127.0.0.1")
     with pytest.raises(custom.ImportError_):
         custom._check_public("169.254.169.254")
+
+
+def test_starter_lists_only_on_a_first_start(session):
+    lists_engine.ensure_starter_lists(session)
+    rows = session.exec(select(DomainList).order_by(DomainList.id)).all()
+    assert [d.slug for d in rows] == ["block-all", "managed-blocklist", "allow-all", "managed-allowlist"]
+    assert not any(d.enabled or d.source_ids for d in rows)
+    assert [d.include_local for d in rows] == [False, True, False, True]
+    # a deleted starter list stays deleted
+    session.delete(rows[0])
+    session.commit()
+    lists_engine.ensure_starter_lists(session)
+    assert len(session.exec(select(DomainList)).all()) == 3
