@@ -183,6 +183,10 @@ const syncing = computed(() => ({
   dhcp: servers.value.filter((s) => s.manage_dhcp).length,
   total: servers.value.length,
 }))
+// One section at a time: the full list is long to scroll.
+const tab = ref(null)
+const activeTab = computed(() => (sections.value.some((x) => x.id === tab.value) ? tab.value : sections.value[0]?.id))
+
 const countSet = (sec) => sec.fields.filter((f) => enabled[f.key]).length
 
 onMounted(load)
@@ -243,7 +247,14 @@ onMounted(load)
       </div>
     </section>
 
-    <section v-for="sec in sections" :key="sec.id" class="card settings-card">
+    <nav class="seg settings-tabs" role="tablist" aria-label="Settings sections">
+      <button v-for="sec in sections" :key="sec.id" type="button" role="tab" class="seg-btn wide"
+              :class="{ on: activeTab === sec.id }" :aria-selected="activeTab === sec.id" @click="tab = sec.id">
+        {{ sec.title }}<span v-if="countSet(sec)" class="tab-count">{{ countSet(sec) }}</span>
+      </button>
+    </nav>
+
+    <section v-for="sec in sections" v-show="activeTab === sec.id" :key="sec.id" class="card settings-card">
       <div class="card-header">
         <div>
           <h2>{{ sec.title }}</h2>

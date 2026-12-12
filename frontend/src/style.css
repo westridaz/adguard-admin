@@ -783,3 +783,8 @@ a.stat-tile:hover { background: var(--hover); }
 .status-dot.ok { background: var(--green); }
 .status-dot.error { background: var(--red); }
 .status-dot.new { background: #e0a526; }
+
+/* Settings page: section tabs */
+.settings-tabs { flex-wrap: wrap; margin-bottom: 16px; }
+.settings-tabs .seg-btn { display: inline-flex; align-items: center; height: auto; padding-block: 7px; }
+.tab-count { margin-left: 8px; padding: 0 7px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; }
