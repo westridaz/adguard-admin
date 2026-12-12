@@ -18,6 +18,7 @@ const zones = ref([])
 const servers = ref([])
 const agents = ref([])
 const lbs = ref([])
+const listSources = ref([])
 const overview = ref(null)
 const attention = ref([])
 const series = ref(null)
@@ -42,9 +43,11 @@ async function loadBase() {
   stats.value = s.data
   zones.value = z.data
   servers.value = sv.data
-  const [a, l, o, att] = await Promise.allSettled([
+  const [a, l, o, att, ls] = await Promise.allSettled([
     api.get('/agents'), api.get('/load-balancers'), api.get('/metrics/overview'), api.get('/metrics/attention'),
+    api.get('/lists/sources'),
   ])
+  listSources.value = ls.status === 'fulfilled' ? ls.value.data : []
   agents.value = a.status === 'fulfilled' ? a.value.data : []
   lbs.value = l.status === 'fulfilled' ? l.value.data : []
   overview.value = o.status === 'fulfilled' ? o.value.data : null
@@ -135,6 +138,8 @@ const tiles = computed(() => {
   ]
   if (s.agents != null) list.push({ label: 'Hosts online', value: s.agents_online ?? 0, of: s.agents, link: '/hosts', icon: 'hosts' })
   if (s.load_balancers != null) list.push({ label: 'Balancers in sync', value: s.load_balancers_in_sync ?? 0, of: s.load_balancers, link: '/load-balancers', icon: 'balancers' })
+  const on = listSources.value.filter((x) => x.enabled)
+  if (on.length) list.push({ label: 'Sources', value: on.filter((x) => x.last_ok_at && !x.last_error).length, of: on.length, link: '/lists/sources', icon: 'lists' })
   list.push({ label: 'Queries/s now', value: f?.qps == null ? '—' : fixed(f.qps), link: '/traffic', icon: 'traffic' })
   list.push({ label: 'Blocked, last 24 h', value: f ? f.blocked_pct + '%' : '—', link: '/traffic', icon: 'filtering' })
   return list
