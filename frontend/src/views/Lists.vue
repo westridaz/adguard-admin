@@ -12,6 +12,7 @@ import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import ZonePicker from '../components/ZonePicker.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import Icon from '../components/Icon.vue'
 import { t, tn, localeTag } from '../i18n'
 
 const props = defineProps({ kind: { type: String, default: 'blocklist' } })
@@ -118,6 +119,7 @@ async function toggle(l) {
   catch (e) { error.value = e.response?.data?.detail || t('Could not change the list') }
 }
 const copiedId = ref(null)
+const details = ref(null)
 async function copyRow(l) {
   try { await copyText(l.url); copiedId.value = l.id; setTimeout(() => { copiedId.value = null }, 1500) } catch { /* clipboard blocked */ }
 }
@@ -165,8 +167,15 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
               <strong>{{ l.name }}</strong>
               <div v-if="l.description" class="muted">{{ l.description }}</div>
               <div class="list-url">
-                <span class="mono" :title="l.url">{{ l.url }}</span>
-                <button class="btn btn-sm" type="button" @click="copyRow(l)">{{ copiedId === l.id ? t('Copied') : t('Copy address') }}</button>
+                <button class="btn btn-sm" type="button" :title="t('Copy address')" @click="copyRow(l)">
+                  <Icon :name="copiedId === l.id ? 'check' : 'copy'" :size="14" />{{ copiedId === l.id ? t('Copied!') : t('Copy') }}
+                </button>
+                <a class="btn btn-sm" :href="l.url" target="_blank" rel="noopener" :title="t('Open in a new tab')">
+                  <Icon name="external" :size="14" />{{ t('Open') }}
+                </a>
+                <button class="btn btn-sm" type="button" @click="details = l">
+                  <Icon name="info" :size="14" />{{ t('Details') }}
+                </button>
               </div>
             </td>
             <td :data-label="t('Sources')">
@@ -292,6 +301,18 @@ async function delLocal(e) { await api.delete(`/lists/local/${e.id}`); await loa
       <button v-if="editing && auth.isEditor" class="btn btn-danger" style="margin-right:auto" @click="remove(editing)">{{ t('Delete') }}</button>
       <button class="btn" @click="show = false">{{ auth.isEditor ? t('Cancel') : t('Close') }}</button>
       <button v-if="auth.isEditor" class="btn btn-primary" :disabled="saving" @click="save">{{ saving ? t('Saving…') : t('Save') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="details" :title="details.name" @close="details = null">
+    <div class="form-row"><label>{{ t('Description') }}</label><div>{{ details.description || '—' }}</div></div>
+    <div class="form-row"><label>{{ t('Rules') }}</label><div>{{ num(details.domains) }}</div></div>
+    <div class="form-row"><label>{{ t('Feed URL') }}</label><div class="mono" style="overflow-wrap:anywhere">{{ details.url }}</div></div>
+    <template #footer>
+      <button class="btn btn-sm" type="button" @click="copyRow(details)">
+        <Icon :name="copiedId === details.id ? 'check' : 'copy'" :size="14" />{{ copiedId === details.id ? t('Copied!') : t('Copy') }}
+      </button>
+      <button class="btn btn-primary" @click="details = null">{{ t('Close') }}</button>
     </template>
   </Modal>
 </template>

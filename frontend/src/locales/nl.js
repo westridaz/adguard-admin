@@ -816,4 +816,8 @@ export default {
   'Previous': 'Vorige',
   '{from}–{to} of {total}': '{from}–{to} van {total}',
   'Next': 'Volgende',
+
+  // List details
+  'Rules': 'Regels',
+  'Feed URL': 'Feed-URL',
 }
