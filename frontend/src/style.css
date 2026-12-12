@@ -835,6 +835,15 @@ a.stat-tile:hover { background: var(--hover); }
 .lang-item.on .lang-short { color: var(--primary); }
 .login-tools { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
 
+@media (min-width: 1100px) {
+  .zone-table { table-layout: fixed; width: 100%; }
+  .zone-table th:nth-child(1) { width: 15%; }
+  .zone-table th:nth-child(2) { width: 17%; }
+  .zone-table th:nth-child(3) { width: 21%; }
+  .zone-table th:nth-child(4), .zone-table th:nth-child(5) { width: 7%; }
+  .zone-table th:nth-child(6), .zone-table th:nth-child(7) { width: 9%; }
+  .zone-table th:nth-child(8) { width: 15%; }
+}
 .lb-members { display: flex; flex-wrap: wrap; gap: 6px 20px; min-width: 250px; }
 .lb-member { white-space: nowrap; }
 .lb-member { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
