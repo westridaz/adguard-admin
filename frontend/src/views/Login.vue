@@ -111,12 +111,11 @@ function oidcLogin() {
           <div class="login-list-n" :class="{ allow: l.kind === 'allowlist' }">{{ num(l.domains) }}</div>
           <div class="login-list-what">{{ t(l.kind === 'allowlist' ? 'Exception rules' : 'Blocking rules') }}</div>
           <div class="login-list-actions">
-            <button type="button" class="btn btn-sm btn-icon" :title="copied === l.slug ? t('Copied!') : t('Copy address')"
-                    :aria-label="t('Copy address')" @click="copy(l)">
-              <Icon :name="copied === l.slug ? 'check' : 'copy'" :size="16" />
+            <button type="button" class="btn btn-sm" :title="t('Copy address')" @click="copy(l)">
+              <Icon :name="copied === l.slug ? 'check' : 'copy'" :size="14" />{{ copied === l.slug ? t('Copied!') : t('Copy') }}
             </button>
-            <a class="btn btn-sm btn-icon" :href="l.url" :title="t('Open in a new tab')" :aria-label="t('Open in a new tab')" target="_blank" rel="noopener">
-              <Icon name="external" :size="16" />
+            <a class="btn btn-sm" :href="l.url" :title="t('Open in a new tab')" target="_blank" rel="noopener">
+              <Icon name="external" :size="14" />{{ t('Open') }}
             </a>
           </div>
           <dl class="login-list-meta">
