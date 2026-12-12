@@ -5,6 +5,7 @@ import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import ActionMenu from '../components/ActionMenu.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import { t, localeTag } from '../i18n'
 
 const auth = useAuth()
 const lbs = ref([])
@@ -60,11 +61,13 @@ const ALGOS = [
   { value: 'sh', label: 'Source hash (same client → same backend)' },
 ]
 const isIpvs = (lb) => lb?.mode === 'ipvs'
+const algoName = (v) => { const a = ALGOS.find((x) => x.value === v); return a ? t(a.label).split(' (')[0] : v }
+const policyName = (v) => { const p = POLICIES.find((x) => x.value === v); return p ? t(p.label).split(' (')[0] : v }
 
-const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || 'Unzoned'
+const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || t('Unzoned')
 const zoneOf = (lb) => zones.value.find((z) => z.id === lb.zone_id)
 const agentOf = (id) => agents.value.find((a) => a.id === id)
-const agentName = (id) => agentOf(id)?.name || (id ? `host #${id}` : '—')
+const agentName = (id) => agentOf(id)?.name || (id ? t('host #{id}', { id }) : '—')
 
 const selected = computed(() => lbs.value.find((l) => l.id === selectedId.value) || null)
 
@@ -100,9 +103,9 @@ function ownerOf(zone) {
   const lb = lbs.value.find((l) => l.zone_id === zone.id && vipOwner(l))
   return lb ? agentName(lb.agent_id) : null
 }
-function num(n) { return n == null ? '—' : Number(n).toLocaleString() }
+function num(n) { return n == null ? '—' : Number(n).toLocaleString(localeTag()) }
 function fixed(n, d = 1) { return n == null ? '—' : Number(n).toFixed(d) }
-function fmt(d) { return d ? new Date(d).toLocaleString() : '—' }
+function fmt(d) { return d ? new Date(d).toLocaleString(localeTag()) : '—' }
 
 // ---- detail panel: merge the stored snapshot with the fresh agent state ----
 function addrKey(address, port) {
@@ -174,32 +177,32 @@ const diagItems = computed(() => DIAG_ITEMS.filter((i) => !i.optional || (ipvsDi
 const syncDaemonText = computed(() => {
   const d = ipvsDiag.value?.sync_daemon
   if (!d) return null
-  return { master: 'master sync daemon (this host directs)', backup: 'backup sync daemon (this host is a standby)',
-    both: 'master and backup sync daemons', none: 'no IPVS sync daemon: keepalived has not started it yet' }[d] || d
+  return { master: t('master sync daemon (this host directs)'), backup: t('backup sync daemon (this host is a standby)'),
+    both: t('master and backup sync daemons'), none: t('no IPVS sync daemon: keepalived has not started it yet') }[d] || d
 })
 // One hint for "no virtual server programmed", in the contract's priority order.
 const ipvsHint = computed(() => {
   const d = ipvsDiag.value
-  if (!d) return 'keepalived has not applied the IPVS configuration on this host yet.'
+  if (!d) return t('keepalived has not applied the IPVS configuration on this host yet.')
   if (d.module_loaded === false) {
     if (d.container) {
       // A container cannot load kernel modules; the node that runs it must.
-      return `This host is a ${d.container} container, so it cannot load kernel modules itself. On the node that runs it: `
-        + '`modprobe ip_vs ip_vs_wlc ip_vs_rr ip_vs_wrr ip_vs_lc ip_vs_sh` and persist them in /etc/modules-load.d/ipvs.conf, then restart keepalived here.'
+      return t('This host is a {container} container, so it cannot load kernel modules itself. On the node that runs it:', { container: d.container })
+        + ' ' + t('`modprobe ip_vs ip_vs_wlc ip_vs_rr ip_vs_wrr ip_vs_lc ip_vs_sh` and persist them in /etc/modules-load.d/ipvs.conf, then restart keepalived here.')
     }
-    return `the ip_vs kernel module is not loaded${d.modprobe_error ? ` (modprobe error: ${d.modprobe_error})` : ''}; check that the kernel ships it.`
+    return t('the ip_vs kernel module is not loaded{err}; check that the kernel ships it.', { err: d.modprobe_error ? ' ' + t('(modprobe error: {e})', { e: d.modprobe_error }) : '' })
   }
   if (d.ipvs_permission_denied) {
     // IPVS writes need CAP_NET_ADMIN in the host's own namespace, which an
     // unprivileged container's root never has. keepalived logs it per call.
-    const where = d.container ? `an unprivileged ${d.container} container` : 'this host'
-    return `keepalived is refused by the kernel ("Permission denied") when programming IPVS: ${where} cannot write the IPVS table. `
-      + 'Make the balancer host privileged (or a VM), or switch this zone to dnsdist mode. Backends can stay unprivileged.'
+    const where = d.container ? t('an unprivileged {container} container', { container: d.container }) : t('this host')
+    return t('keepalived is refused by the kernel ("Permission denied") when programming IPVS: {where} cannot write the IPVS table.', { where }) + ' '
+      + t('Make the balancer host privileged (or a VM), or switch this zone to dnsdist mode. Backends can stay unprivileged.')
   }
-  if (d.ipvsadm === false) return 'ipvsadm is not installed; the agent installs it with keepalived, see the agent log.'
-  if (d.config_has_virtual_servers === false) return 'the rendered keepalived config has no virtual_server block: the zone VIP or mode changed and the host has not converged yet.'
-  if (d.keepalived_running === false) return 'keepalived is not running on this host; see its log.'
-  return 'keepalived is running and the module is loaded but no service is programmed; check the keepalived log for the virtual_server section.'
+  if (d.ipvsadm === false) return t('ipvsadm is not installed; the agent installs it with keepalived, see the agent log.')
+  if (d.config_has_virtual_servers === false) return t('the rendered keepalived config has no virtual_server block: the zone VIP or mode changed and the host has not converged yet.')
+  if (d.keepalived_running === false) return t('keepalived is not running on this host; see its log.')
+  return t('keepalived is running and the module is loaded but no service is programmed; check the keepalived log for the virtual_server section.')
 })
 
 const detailStats = computed(() => live.value?.dnsdist?.stats || selected.value?.state?.stats || null)
@@ -218,9 +221,9 @@ function uptime(s) {
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`
 }
 function liveBadge(l) {
-  if (!l || !l.state) return { cls: 'nodata', text: 'no data' }
-  if (l.drained) return { cls: 'drained', text: 'drained' }
-  return { cls: l.state === 'up' ? 'up' : 'down', text: l.state }
+  if (!l || !l.state) return { cls: 'nodata', text: t('no data') }
+  if (l.drained) return { cls: 'drained', text: t('drained') }
+  return { cls: l.state === 'up' ? 'up' : 'down', text: t(l.state) }
 }
 
 async function pollLive() {
@@ -234,7 +237,7 @@ async function pollLive() {
     liveError.value = ''
   } catch (e) {
     if (selectedId.value !== id) return
-    liveError.value = e.response?.data?.detail || 'The host did not answer; showing the last snapshot.'
+    liveError.value = e.response?.data?.detail || t('The host did not answer; showing the last snapshot.')
   }
 }
 
@@ -261,22 +264,22 @@ async function syncNow(lb) {
   try {
     const { data } = await api.post(`/load-balancers/${lb.id}/sync`)
     lbs.value = lbs.value.map((x) => (x.id === lb.id ? data : x))
-    msg.value = `${data.name}: ${data.in_sync ? 'in sync' : (data.last_error || 'reconcile started')}.`
+    msg.value = `${data.name}: ${data.in_sync ? t('in sync') : (data.last_error || t('reconcile started'))}.`
   } catch (e) {
-    error.value = `${lb.name}: ${e.response?.data?.detail || 'sync failed'}`
+    error.value = `${lb.name}: ${e.response?.data?.detail || t('sync failed')}`
   } finally { busyId.value = null }
 }
 
 async function restart(lb) {
   const svc = isIpvs(lb) ? 'keepalived' : 'dnsdist'
-  if (!confirm(`Restart ${svc} on ${agentName(lb.agent_id)}? Queries to this balancer drop for a second or two.`)) return
+  if (!confirm(t('Restart {svc} on {host}? Queries to this balancer drop for a second or two.', { svc, host: agentName(lb.agent_id) }))) return
   busyId.value = lb.id
   error.value = ''
   try {
     await api.post(`/load-balancers/${lb.id}/restart`)
-    msg.value = `${lb.name}: ${svc} restarted.`
+    msg.value = t('{name}: {svc} restarted.', { name: lb.name, svc })
   } catch (e) {
-    error.value = `${lb.name}: ${e.response?.data?.detail || 'restart failed'}`
+    error.value = `${lb.name}: ${e.response?.data?.detail || t('restart failed')}`
   } finally { busyId.value = null }
 }
 
@@ -284,11 +287,11 @@ async function drain(lb, b, undrain = false) {
   error.value = ''
   try {
     await api.post(`/load-balancers/${lb.id}/backends/${b.server_id}/${undrain ? 'undrain' : 'drain'}`)
-    msg.value = `${b.server_name}: ${undrain ? 'back in rotation' : 'drained (no new queries until undrained)'}.`
+    msg.value = `${b.server_name}: ${undrain ? t('back in rotation') : t('drained (no new queries until undrained)')}.`
     await pollLive()
     await load()
   } catch (e) {
-    error.value = `${b.server_name}: ${e.response?.data?.detail || 'request failed'}`
+    error.value = `${b.server_name}: ${e.response?.data?.detail || t('request failed')}`
   }
 }
 
@@ -305,19 +308,19 @@ async function saveBackend() {
     const { data } = await api.put(`/load-balancers/${lb.id}/backends/${backend.server_id}`, backendForm.value)
     lbs.value = lbs.value.map((x) => (x.id === lb.id ? data : x))
     backendTarget.value = null
-    msg.value = `${backend.server_name}: backend settings saved; applied on the next sync.`
+    msg.value = t('{name}: backend settings saved; applied on the next sync.', { name: backend.server_name })
   } catch (e) {
-    backendError.value = e.response?.data?.detail || 'Save failed'
+    backendError.value = e.response?.data?.detail || t('Save failed')
   }
 }
 
 async function remove(lb) {
-  if (!confirm(`Delete load balancer "${lb.name}"? ${isIpvs(lb) ? 'keepalived' : 'dnsdist'} on the host is stopped on the next sync; the host itself stays.`)) return
+  if (!confirm(t('Delete load balancer "{name}"? {svc} on the host is stopped on the next sync; the host itself stays.', { name: lb.name, svc: isIpvs(lb) ? 'keepalived' : 'dnsdist' }))) return
   try {
     await api.delete(`/load-balancers/${lb.id}`)
     if (selectedId.value === lb.id) selectedId.value = null
     await load()
-  } catch (e) { error.value = e.response?.data?.detail || 'Delete failed' }
+  } catch (e) { error.value = e.response?.data?.detail || t('Delete failed') }
 }
 
 function openLogs(lb, service = 'dnsdist') {
@@ -335,7 +338,7 @@ async function fetchLogs() {
     const { data } = await api.get(`/agents/${logsTarget.value.agent_id}/logs`, { params: { service: logsService.value, lines: 200 } })
     logs.value = data.lines || []
   } catch (e) {
-    logsError.value = e.response?.data?.detail || 'Could not read logs'
+    logsError.value = e.response?.data?.detail || t('Could not read logs')
   } finally { logsLoading.value = false }
 }
 
@@ -371,7 +374,7 @@ function openEdit(lb) {
   formError.value = ''
   showModal.value = true
 }
-const lines = (t) => (t || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
+const lines = (text) => (text || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
 const formZone = computed(() => zones.value.find((z) => z.id === form.value.zone_id))
 const formIpvs = computed(() => form.value.mode === 'ipvs')
 // IPVS mode has no address of its own: the VIP *is* the service, so it is required.
@@ -413,7 +416,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (e) {
-    formError.value = e.response?.data?.detail || 'Save failed'
+    formError.value = e.response?.data?.detail || t('Save failed')
   } finally { saving.value = false }
 }
 
@@ -422,8 +425,8 @@ onMounted(load)
 
 <template>
   <div class="topbar">
-    <h1>Load Balancers</h1>
-    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">+ Add load balancer</button>
+    <h1>{{ t('Load Balancers') }}</h1>
+    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">{{ t('+ Add load balancer') }}</button>
   </div>
   <div class="content">
     <div v-if="msg" class="alert alert-success" @click="msg = ''">{{ msg }}</div>
@@ -432,16 +435,16 @@ onMounted(load)
     <div class="card">
       <table>
         <thead><tr>
-          <th>Status</th><th>Balancer</th><th>Zone</th><th>VIP</th><th>Backends</th><th>QPS</th><th>Sync</th><th>Last synced</th><th></th>
+          <th>{{ t('Status') }}</th><th>{{ t('Balancer') }}</th><th>{{ t('Zone') }}</th><th>{{ t('VIP') }}</th><th>{{ t('Backends') }}</th><th>{{ t('QPS') }}</th><th>{{ t('Sync') }}</th><th>{{ t('Last synced') }}</th><th></th>
         </tr></thead>
         <tbody>
           <tr v-for="lb in lbs" :key="lb.id" :class="{ selected: selectedId === lb.id }" style="cursor:pointer" @click="select(lb)">
-            <td><span class="badge" :class="lb.status"><span class="dot"></span>{{ lb.status }}</span></td>
+            <td><span class="badge" :class="lb.status"><span class="dot"></span>{{ t(lb.status) }}</span></td>
             <td>
               <strong>{{ lb.name }}</strong>
-              <span class="badge" :class="isIpvs(lb) ? 'mode-ipvs' : 'mode-dnsdist'" style="margin-left:6px" :title="isIpvs(lb) ? 'IPVS direct routing (keepalived)' : 'dnsdist proxy'">{{ isIpvs(lb) ? 'ipvs' : 'dnsdist' }}</span>
-              <span v-if="!lb.enabled" class="badge offline" style="margin-left:6px">disabled</span>
-              <div class="muted">on {{ agentName(lb.agent_id) }}<span v-if="!isIpvs(lb) && lb.state?.version"> · dnsdist {{ lb.state.version }}</span><span v-if="isIpvs(lb) && lb.keepalived_state?.version"> · keepalived {{ lb.keepalived_state.version }}</span></div>
+              <span class="badge" :class="isIpvs(lb) ? 'mode-ipvs' : 'mode-dnsdist'" style="margin-left:6px" :title="isIpvs(lb) ? t('IPVS direct routing (keepalived)') : t('dnsdist proxy')">{{ isIpvs(lb) ? 'ipvs' : 'dnsdist' }}</span>
+              <span v-if="!lb.enabled" class="badge offline" style="margin-left:6px">{{ t('disabled') }}</span>
+              <div class="muted">{{ t('on') }} {{ agentName(lb.agent_id) }}<span v-if="!isIpvs(lb) && lb.state?.version"> · dnsdist {{ lb.state.version }}</span><span v-if="isIpvs(lb) && lb.keepalived_state?.version"> · keepalived {{ lb.keepalived_state.version }}</span></div>
               <div v-if="!isIpvs(lb) && lb.state && lb.state.state !== 'ready'" class="hint" :style="lb.state.state === 'error' ? 'color:var(--red)' : ''">
                 {{ lb.state.state }}<span v-if="lb.state.message">: {{ lb.state.message }}</span>
               </div>
@@ -456,50 +459,48 @@ onMounted(load)
                 <span class="mono">{{ zoneOf(lb).vip }}</span>
                 <span v-if="zoneOf(lb).vip && zoneOf(lb).vip6" class="muted"> + </span>
                 <span v-if="zoneOf(lb).vip6" class="mono">{{ zoneOf(lb).vip6 }}</span>
-                <span v-if="vipOwner(lb)" class="badge synced" style="margin-left:6px" title="This host currently holds the virtual IP">owner</span>
-                <span v-else-if="lb.keepalived_state" class="badge offline" style="margin-left:6px">standby</span>
+                <span v-if="vipOwner(lb)" class="badge synced" style="margin-left:6px" :title="t('This host currently holds the virtual IP')">{{ t('owner') }}</span>
+                <span v-else-if="lb.keepalived_state" class="badge offline" style="margin-left:6px">{{ t('standby') }}</span>
               </template>
               <span v-else class="muted">—</span>
             </td>
             <td>
               <template v-if="backendsOf(lb).length">
-                <span style="color:var(--green-dark);font-weight:600">{{ upCount(lb) }} up</span>
-                <span v-if="downCount(lb)" style="color:var(--red);font-weight:600"> · {{ downCount(lb) }} down</span>
-                <span v-if="drainedCount(lb)" class="muted"> · {{ drainedCount(lb) }} drained</span>
-                <div class="hint">of {{ backendsOf(lb).length }}</div>
+                <span style="color:var(--green-dark);font-weight:600">{{ t('{n} up', { n: upCount(lb) }) }}</span>
+                <span v-if="downCount(lb)" style="color:var(--red);font-weight:600"> · {{ t('{n} down', { n: downCount(lb) }) }}</span>
+                <span v-if="drainedCount(lb)" class="muted"> · {{ t('{n} drained', { n: drainedCount(lb) }) }}</span>
+                <div class="hint">{{ t('of {n}', { n: backendsOf(lb).length }) }}</div>
               </template>
-              <span v-else class="muted">no backends in zone</span>
+              <span v-else class="muted">{{ t('no backends in zone') }}</span>
             </td>
             <td>
-              <span v-if="ipvsStandby(lb)" class="muted" title="A standby director schedules nothing; the VIP owner's row carries the zone's traffic">standby</span>
+              <span v-if="ipvsStandby(lb)" class="muted" :title="t('A standby director schedules nothing; the VIP owner\'s row carries the zone\'s traffic')">{{ t('standby') }}</span>
               <template v-else>{{ qpsOf(lb) == null ? '—' : fixed(qpsOf(lb)) }}</template>
             </td>
             <td>
-              <span v-if="lb.in_sync" class="badge synced">In sync</span>
-              <span v-else class="badge drift">Drift</span>
+              <span v-if="lb.in_sync" class="badge synced">{{ t('In sync') }}</span>
+              <span v-else class="badge drift">{{ t('Drift') }}</span>
             </td>
             <td class="muted">{{ fmt(lb.last_synced) }}</td>
             <td class="row-actions" @click.stop>
-              <button class="btn btn-sm" @click="select(lb)">{{ selectedId === lb.id ? 'Hide' : 'Details' }}</button>
+              <button class="btn btn-sm" @click="select(lb)">{{ selectedId === lb.id ? t('Hide') : t('Details') }}</button>
               <ActionMenu>
-                <button v-if="!isIpvs(lb)" class="menu-item" @click="openLogs(lb, 'dnsdist')">dnsdist logs</button>
-                <button class="menu-item" @click="openLogs(lb, 'keepalived')">keepalived logs</button>
+                <button v-if="!isIpvs(lb)" class="menu-item" @click="openLogs(lb, 'dnsdist')">{{ t('dnsdist logs') }}</button>
+                <button class="menu-item" @click="openLogs(lb, 'keepalived')">{{ t('keepalived logs') }}</button>
                 <template v-if="auth.isEditor">
                   <div class="menu-divider"></div>
-                  <button class="menu-item" :disabled="busyId === lb.id" @click="syncNow(lb)">Sync now</button>
-                  <button class="menu-item" :disabled="busyId === lb.id" @click="restart(lb)">Restart {{ isIpvs(lb) ? 'keepalived' : 'dnsdist' }}</button>
+                  <button class="menu-item" :disabled="busyId === lb.id" @click="syncNow(lb)">{{ t('Sync now') }}</button>
+                  <button class="menu-item" :disabled="busyId === lb.id" @click="restart(lb)">{{ t('Restart {svc}', { svc: isIpvs(lb) ? 'keepalived' : 'dnsdist' }) }}</button>
                   <div class="menu-divider"></div>
-                  <button class="menu-item" @click="openEdit(lb)">Edit</button>
-                  <button class="menu-item danger" @click="remove(lb)">Delete</button>
+                  <button class="menu-item" @click="openEdit(lb)">{{ t('Edit') }}</button>
+                  <button class="menu-item danger" @click="remove(lb)">{{ t('Delete') }}</button>
                 </template>
               </ActionMenu>
             </td>
           </tr>
           <tr v-if="!lbs.length">
             <td colspan="9" class="empty">
-              No load balancers yet. Provision a host with the <strong>load balancer</strong> role, or add one here for a
-              host that is already enrolled (dnsdist proxy or IPVS direct routing). Give the zone a VIP under <router-link to="/zones">Zones</router-link> so
-              clients get one address.
+              {{ t('No load balancers yet. Provision a host with the') }} <strong>{{ t('load balancer') }}</strong> {{ t('role, or add one here for a host that is already enrolled (dnsdist proxy or IPVS direct routing). Give the zone a VIP under') }} <router-link to="/zones">{{ t('Zones') }}</router-link> {{ t('so clients get one address.') }}
             </td>
           </tr>
         </tbody>
@@ -510,29 +511,29 @@ onMounted(load)
     <template v-if="selected">
       <div class="card" style="margin-top:24px">
         <div class="card-header">
-          <h2>{{ selected.name }} — backends</h2>
+          <h2>{{ t('{name} — backends', { name: selected.name }) }}</h2>
           <span class="muted" style="font-size:12px">
-            <template v-if="liveAt">live · {{ liveAt.toLocaleTimeString() }}</template>
-            <template v-else-if="liveError">stored state · live read failed</template>
-            <template v-else>loading live data…</template>
+            <template v-if="liveAt">{{ t('live') }} · {{ liveAt.toLocaleTimeString(localeTag()) }}</template>
+            <template v-else-if="liveError">{{ t('stored state · live read failed') }}</template>
+            <template v-else>{{ t('loading live data…') }}</template>
           </span>
         </div>
         <div v-if="liveError" class="alert alert-error" style="margin:12px 16px 0">{{ liveError }}</div>
         <div v-if="isIpvs(selected) && detailIpvs && detailIpvs.present === false" class="alert alert-error" style="margin:12px 16px 0">
-          <div><strong>No virtual server programmed.</strong> {{ ipvsHint }}</div>
+          <div><strong>{{ t('No virtual server programmed.') }}</strong> {{ ipvsHint }}</div>
           <div v-if="detailIpvs.message" class="mono" style="margin-top:6px;font-size:12px;white-space:pre-wrap">{{ detailIpvs.message }}</div>
-          <button class="btn btn-sm" style="margin-top:8px" @click="openLogs(selected, 'keepalived')">View keepalived log</button>
+          <button class="btn btn-sm" style="margin-top:8px" @click="openLogs(selected, 'keepalived')">{{ t('View keepalived log') }}</button>
         </div>
         <table v-if="isIpvs(selected)">
           <thead><tr>
-            <th>State</th><th>Backend</th><th>Share</th><th>Packets/s</th><th>Packets in</th><th>Conns</th>
-            <th>Active / inactive</th><th>Weight</th><th></th>
+            <th>{{ t('State') }}</th><th>{{ t('Backend') }}</th><th>{{ t('Share') }}</th><th>{{ t('Packets/s') }}</th><th>{{ t('Packets in') }}</th><th>{{ t('Conns') }}</th>
+            <th>{{ t('Active / inactive') }}</th><th>{{ t('Weight') }}</th><th></th>
           </tr></thead>
           <tbody>
             <tr v-for="b in detailBackends" :key="b.server_id">
               <td>
                 <span class="badge" :class="liveBadge(b.live).cls">{{ liveBadge(b.live).text }}</span>
-                <span v-if="!b.enabled" class="badge offline" style="margin-left:4px">excluded</span>
+                <span v-if="!b.enabled" class="badge offline" style="margin-left:4px">{{ t('excluded') }}</span>
               </td>
               <td>
                 <strong>{{ b.server_name }}</strong>
@@ -549,33 +550,33 @@ onMounted(load)
               <td>{{ num(b.live?.queries) }}</td>
               <td>{{ num(b.live?.conns) }}</td>
               <td>{{ b.live && (b.live.active_conns != null || b.live.inactive_conns != null) ? num(b.live.active_conns) + ' / ' + num(b.live.inactive_conns) : '—' }}</td>
-              <td>{{ b.live?.weight ?? b.weight }}<span v-if="b.live?.weight != null && b.live.weight !== b.weight" class="muted" :title="'configured weight ' + b.weight"> ({{ b.weight }})</span></td>
+              <td>{{ b.live?.weight ?? b.weight }}<span v-if="b.live?.weight != null && b.live.weight !== b.weight" class="muted" :title="t('configured weight {w}', { w: b.weight })"> ({{ b.weight }})</span></td>
               <td class="row-actions" v-if="auth.isEditor">
-                <button v-if="b.live?.drained" class="btn btn-sm" @click="drain(selected, b, true)">Undrain</button>
-                <button v-else class="btn btn-sm" :disabled="!b.live" @click="drain(selected, b)">Drain</button>
-                <button class="btn btn-sm" @click="openBackend(selected, b)">Edit</button>
+                <button v-if="b.live?.drained" class="btn btn-sm" @click="drain(selected, b, true)">{{ t('Undrain') }}</button>
+                <button v-else class="btn btn-sm" :disabled="!b.live" @click="drain(selected, b)">{{ t('Drain') }}</button>
+                <button class="btn btn-sm" @click="openBackend(selected, b)">{{ t('Edit') }}</button>
               </td>
               <td v-else></td>
             </tr>
-            <tr v-if="!detailBackends.length"><td colspan="9" class="empty">No backends: add AdGuard servers to this zone.</td></tr>
+            <tr v-if="!detailBackends.length"><td colspan="9" class="empty">{{ t('No backends: add AdGuard servers to this zone.') }}</td></tr>
           </tbody>
         </table>
         <table v-else>
           <thead><tr>
-            <th>State</th><th>Backend</th><th>Share</th><th>QPS</th><th>Queries</th><th>Latency</th>
-            <th>Outstanding</th><th>Drop rate</th><th>Weight</th><th>Order</th><th></th>
+            <th>{{ t('State') }}</th><th>{{ t('Backend') }}</th><th>{{ t('Share') }}</th><th>{{ t('QPS') }}</th><th>{{ t('Queries') }}</th><th>{{ t('Latency') }}</th>
+            <th>{{ t('Outstanding') }}</th><th>{{ t('Drop rate') }}</th><th>{{ t('Weight') }}</th><th>{{ t('Order') }}</th><th></th>
           </tr></thead>
           <tbody>
             <tr v-for="b in detailBackends" :key="b.server_id">
               <td>
                 <span class="badge" :class="liveBadge(b.live).cls">{{ liveBadge(b.live).text }}</span>
-                <span v-if="!b.enabled" class="badge offline" style="margin-left:4px">excluded</span>
+                <span v-if="!b.enabled" class="badge offline" style="margin-left:4px">{{ t('excluded') }}</span>
               </td>
               <td>
                 <strong>{{ b.server_name }}</strong>
                 <div class="muted mono">{{ b.address ? addrKey(b.address, b.port) : '' }}</div>
                 <div v-if="b.address6" class="muted mono">{{ addrKey(b.address6, b.port) }}</div>
-                <div v-if="b.live?.health_failures" class="hint" style="color:var(--amber)">{{ b.live.health_failures }} health check failure(s)</div>
+                <div v-if="b.live?.health_failures" class="hint" style="color:var(--amber)">{{ t('{n} health check failure(s)', { n: b.live.health_failures }) }}</div>
               </td>
               <td>
                 <div class="share-cell">
@@ -591,89 +592,87 @@ onMounted(load)
               <td>{{ b.weight }}</td>
               <td>{{ b.order }}</td>
               <td class="row-actions" v-if="auth.isEditor">
-                <button v-if="b.live?.drained" class="btn btn-sm" @click="drain(selected, b, true)">Undrain</button>
-                <button v-else class="btn btn-sm" :disabled="!b.live" @click="drain(selected, b)">Drain</button>
-                <button class="btn btn-sm" @click="openBackend(selected, b)">Edit</button>
+                <button v-if="b.live?.drained" class="btn btn-sm" @click="drain(selected, b, true)">{{ t('Undrain') }}</button>
+                <button v-else class="btn btn-sm" :disabled="!b.live" @click="drain(selected, b)">{{ t('Drain') }}</button>
+                <button class="btn btn-sm" @click="openBackend(selected, b)">{{ t('Edit') }}</button>
               </td>
               <td v-else></td>
             </tr>
-            <tr v-if="!detailBackends.length"><td colspan="11" class="empty">No backends: add AdGuard servers to this zone.</td></tr>
+            <tr v-if="!detailBackends.length"><td colspan="11" class="empty">{{ t('No backends: add AdGuard servers to this zone.') }}</td></tr>
           </tbody>
         </table>
         <div v-if="isIpvs(selected)" class="hint" style="padding:10px 16px">
-          Share is each backend's part of the packets the kernel has forwarded since the virtual server was programmed.
-          Replies go straight from the backend to the client, so there are no out-direction counters.
-          <strong v-if="detailIpvs?.director === false">This host is a standby and schedules nothing; its numbers date from its last spell as VIP owner.</strong>
-          <strong>Drain</strong> sets the backend's IPVS weight to 0; a keepalived check transition can restore it, and the agent re-applies the drain every 30 s.
+          {{ t("Share is each backend's part of the packets the kernel has forwarded since the virtual server was programmed. Replies go straight from the backend to the client, so there are no out-direction counters.") }}
+          <strong v-if="detailIpvs?.director === false">{{ t('This host is a standby and schedules nothing; its numbers date from its last spell as VIP owner.') }}</strong>
+          <strong>{{ t('Drain') }}</strong> {{ t("sets the backend's IPVS weight to 0; a keepalived check transition can restore it, and the agent re-applies the drain every 30 s.") }}
         </div>
         <div v-else class="hint" style="padding:10px 16px">
-          Share is each backend's part of all queries this balancer has forwarded since dnsdist started.
-          <strong>Drain</strong> marks a backend down in dnsdist without removing it, so you can work on a server; it stays drained until undrained.
+          {{ t("Share is each backend's part of all queries this balancer has forwarded since dnsdist started.") }}
+          <strong>{{ t('Drain') }}</strong> {{ t('marks a backend down in dnsdist without removing it, so you can work on a server; it stays drained until undrained.') }}
         </div>
       </div>
 
       <div class="stats-grid" style="margin-top:24px;align-items:start">
         <div v-if="isIpvs(selected)" class="card">
           <div class="card-header"><h2>IPVS</h2>
-            <span v-if="detailKeepalived" class="badge" :class="detailKeepalived.state === 'ready' ? 'synced' : detailKeepalived.state === 'error' ? 'error' : 'drift'">{{ detailKeepalived.state }}</span>
+            <span v-if="detailKeepalived" class="badge" :class="detailKeepalived.state === 'ready' ? 'synced' : detailKeepalived.state === 'error' ? 'error' : 'drift'">{{ t(detailKeepalived.state) }}</span>
           </div>
           <div v-if="detailKeepalived?.message" class="alert alert-error" style="margin:12px 16px 0">{{ detailKeepalived.message }}</div>
           <div class="kv-grid">
-            <div><div class="k">Virtual servers</div><div class="v">{{ detailIpvs ? (detailIpvs.present === false ? 'none' : num(detailIpvs.services)) : '—' }}</div></div>
-            <div><div class="k">VIP owner</div><div class="v">
-              <span v-if="detailKeepalived?.vip_owner" class="badge synced">this host</span>
-              <span v-else-if="detailKeepalived" class="badge offline">standby</span>
-              <span v-else class="muted">no data</span>
+            <div><div class="k">{{ t('Virtual servers') }}</div><div class="v">{{ detailIpvs ? (detailIpvs.present === false ? t('none') : num(detailIpvs.services)) : '—' }}</div></div>
+            <div><div class="k">{{ t('VIP owner') }}</div><div class="v">
+              <span v-if="detailKeepalived?.vip_owner" class="badge synced">{{ t('this host') }}</span>
+              <span v-else-if="detailKeepalived" class="badge offline">{{ t('standby') }}</span>
+              <span v-else class="muted">{{ t('no data') }}</span>
             </div></div>
-            <div><div class="k">Director</div><div class="v">
-              <span v-if="detailIpvs?.director === true" class="badge synced">active</span>
-              <span v-else-if="detailIpvs?.director === false" class="badge offline" title="VIP packets reaching this host go to its own AdGuard, as on any backend">standby</span>
-              <span v-else class="muted">no data</span>
+            <div><div class="k">{{ t('Director') }}</div><div class="v">
+              <span v-if="detailIpvs?.director === true" class="badge synced">{{ t('active') }}</span>
+              <span v-else-if="detailIpvs?.director === false" class="badge offline" :title="t('VIP packets reaching this host go to its own AdGuard, as on any backend')">{{ t('standby') }}</span>
+              <span v-else class="muted">{{ t('no data') }}</span>
             </div></div>
-            <div><div class="k">Interface</div><div class="v mono" style="font-weight:500">{{ detailKeepalived?.interface || selected.vip_interface || 'auto' }}</div></div>
-            <div><div class="k">Scheduler</div><div class="v">{{ ALGOS.find((a) => a.value === selected.ipvs_algo)?.label.split(' (')[0] || selected.ipvs_algo }}</div></div>
-            <div><div class="k">Backends up</div><div class="v">{{ upCount(selected) }} of {{ backendsOf(selected).length }}</div></div>
+            <div><div class="k">{{ t('Interface') }}</div><div class="v mono" style="font-weight:500">{{ detailKeepalived?.interface || selected.vip_interface || t('auto') }}</div></div>
+            <div><div class="k">{{ t('Scheduler') }}</div><div class="v">{{ algoName(selected.ipvs_algo) }}</div></div>
+            <div><div class="k">{{ t('Backends up') }}</div><div class="v">{{ t('{n} of {total}', { n: upCount(selected), total: backendsOf(selected).length }) }}</div></div>
             <div><div class="k">keepalived</div><div class="v mono" style="font-weight:500">{{ detailKeepalived?.version || '—' }}</div></div>
           </div>
           <div v-if="ipvsDiag" class="diag-list">
             <div v-for="item in diagItems" :key="item.key" class="diag-item" :class="ipvsDiag[item.key] ? 'ok' : 'bad'">
-              <span class="diag-mark">{{ ipvsDiag[item.key] ? '✓' : '✗' }}</span>{{ item.label }}
+              <span class="diag-mark">{{ ipvsDiag[item.key] ? '✓' : '✗' }}</span>{{ t(item.label) }}
             </div>
             <div v-if="syncDaemonText" class="diag-item info"><span class="diag-mark">i</span>{{ syncDaemonText }}</div>
             <div v-if="ipvsDiag.sysctl_error" class="hint" style="color:var(--red);margin-top:4px">sysctl: {{ ipvsDiag.sysctl_error }}</div>
             <div v-if="ipvsDiag.container" class="diag-item info">
-              <span class="diag-mark">i</span>runs inside a {{ ipvsDiag.container }} container (kernel modules come from the node)
+              <span class="diag-mark">i</span>{{ t('runs inside a {container} container (kernel modules come from the node)', { container: ipvsDiag.container }) }}
             </div>
             <div v-if="ipvsDiag.modprobe_error" class="hint" style="color:var(--red);margin-top:4px">modprobe: {{ ipvsDiag.modprobe_error }}</div>
-            <div v-if="ipvsDiag.checked_at" class="muted" style="font-size:11px;margin-top:4px">checked {{ fmt(ipvsDiag.checked_at) }}</div>
+            <div v-if="ipvsDiag.checked_at" class="muted" style="font-size:11px;margin-top:4px">{{ t('checked {date}', { date: fmt(ipvsDiag.checked_at) }) }}</div>
           </div>
           <div class="hint" style="padding:0 16px 14px">
-            Direct routing: the VIP owner rewrites the destination MAC and the backend answers the client itself,
-            so AdGuard sees the real client address. Every backend carries the VIP on loopback; the agent sets that up on managed hosts.
+            {{ t('Direct routing: the VIP owner rewrites the destination MAC and the backend answers the client itself, so AdGuard sees the real client address. Every backend carries the VIP on loopback; the agent sets that up on managed hosts.') }}
           </div>
         </div>
         <div v-else class="card">
           <div class="card-header"><h2>dnsdist</h2>
-            <span v-if="detailDnsdist" class="badge" :class="detailDnsdist.state === 'ready' ? 'synced' : detailDnsdist.state === 'error' ? 'error' : 'drift'">{{ detailDnsdist.state }}</span>
+            <span v-if="detailDnsdist" class="badge" :class="detailDnsdist.state === 'ready' ? 'synced' : detailDnsdist.state === 'error' ? 'error' : 'drift'">{{ t(detailDnsdist.state) }}</span>
           </div>
           <div v-if="detailDnsdist?.message" class="alert alert-error" style="margin:12px 16px 0">{{ detailDnsdist.message }}</div>
           <div v-if="detailStats" class="kv-grid">
-            <div><div class="k">Queries</div><div class="v">{{ num(detailStats.queries) }}</div></div>
-            <div><div class="k">Responses</div><div class="v">{{ num(detailStats.responses) }}</div></div>
+            <div><div class="k">{{ t('Queries') }}</div><div class="v">{{ num(detailStats.queries) }}</div></div>
+            <div><div class="k">{{ t('Responses') }}</div><div class="v">{{ num(detailStats.responses) }}</div></div>
             <div><div class="k">SERVFAIL</div><div class="v" :style="Number(detailStats['servfail-responses']) ? 'color:var(--red)' : ''">{{ num(detailStats['servfail-responses']) }}</div></div>
-            <div><div class="k">Downstream timeouts</div><div class="v" :style="Number(detailStats['downstream-timeouts']) ? 'color:var(--amber)' : ''">{{ num(detailStats['downstream-timeouts']) }}</div></div>
-            <div><div class="k">Send errors</div><div class="v">{{ num(detailStats['downstream-send-errors']) }}</div></div>
-            <div><div class="k">Latency (last 100)</div><div class="v">{{ detailStats['latency-avg100'] != null ? fixed(Number(detailStats['latency-avg100']) / 1000, 2) + ' ms' : '—' }}</div></div>
-            <div><div class="k">Latency (last 10k)</div><div class="v">{{ detailStats['latency-avg10000'] != null ? fixed(Number(detailStats['latency-avg10000']) / 1000, 2) + ' ms' : '—' }}</div></div>
-            <div v-if="selected.cache_enabled"><div class="k">Cache hit rate</div><div class="v">{{ cacheHitRate == null ? '—' : cacheHitRate + '%' }}</div></div>
-            <div><div class="k">Non-compliant</div><div class="v">{{ num(detailStats['noncompliant-queries']) }}</div></div>
-            <div><div class="k">Memory</div><div class="v">{{ detailStats['real-memory-usage'] != null ? (Number(detailStats['real-memory-usage']) / 1048576).toFixed(0) + ' MB' : '—' }}</div></div>
-            <div><div class="k">Uptime</div><div class="v">{{ uptime(detailStats.uptime) }}</div></div>
-            <div><div class="k">Version</div><div class="v mono" style="font-weight:500">{{ detailDnsdist?.version || '—' }}</div></div>
+            <div><div class="k">{{ t('Downstream timeouts') }}</div><div class="v" :style="Number(detailStats['downstream-timeouts']) ? 'color:var(--amber)' : ''">{{ num(detailStats['downstream-timeouts']) }}</div></div>
+            <div><div class="k">{{ t('Send errors') }}</div><div class="v">{{ num(detailStats['downstream-send-errors']) }}</div></div>
+            <div><div class="k">{{ t('Latency (last 100)') }}</div><div class="v">{{ detailStats['latency-avg100'] != null ? fixed(Number(detailStats['latency-avg100']) / 1000, 2) + ' ms' : '—' }}</div></div>
+            <div><div class="k">{{ t('Latency (last 10k)') }}</div><div class="v">{{ detailStats['latency-avg10000'] != null ? fixed(Number(detailStats['latency-avg10000']) / 1000, 2) + ' ms' : '—' }}</div></div>
+            <div v-if="selected.cache_enabled"><div class="k">{{ t('Cache hit rate') }}</div><div class="v">{{ cacheHitRate == null ? '—' : cacheHitRate + '%' }}</div></div>
+            <div><div class="k">{{ t('Non-compliant') }}</div><div class="v">{{ num(detailStats['noncompliant-queries']) }}</div></div>
+            <div><div class="k">{{ t('Memory') }}</div><div class="v">{{ detailStats['real-memory-usage'] != null ? (Number(detailStats['real-memory-usage']) / 1048576).toFixed(0) + ' MB' : '—' }}</div></div>
+            <div><div class="k">{{ t('Uptime') }}</div><div class="v">{{ uptime(detailStats.uptime) }}</div></div>
+            <div><div class="k">{{ t('Version') }}</div><div class="v mono" style="font-weight:500">{{ detailDnsdist?.version || '—' }}</div></div>
           </div>
-          <div v-else class="empty" style="padding:24px">No statistics yet — the host has not reported.</div>
+          <div v-else class="empty" style="padding:24px">{{ t('No statistics yet — the host has not reported.') }}</div>
           <table v-if="!isIpvs(selected) && detailFrontends.length">
-            <thead><tr><th>Frontend</th><th>Protocol</th><th>Queries</th><th>Responses</th></tr></thead>
+            <thead><tr><th>{{ t('Frontend') }}</th><th>{{ t('Protocol') }}</th><th>{{ t('Queries') }}</th><th>{{ t('Responses') }}</th></tr></thead>
             <tbody>
               <tr v-for="(f, i) in detailFrontends" :key="i">
                 <td class="mono">{{ f.address }}</td>
@@ -686,46 +685,46 @@ onMounted(load)
         </div>
 
         <div class="card">
-          <div class="card-header"><h2>Virtual IP</h2>
-            <span v-if="detailKeepalived" class="badge" :class="detailKeepalived.state === 'ready' ? 'synced' : detailKeepalived.state === 'error' ? 'error' : 'drift'">{{ detailKeepalived.state }}</span>
+          <div class="card-header"><h2>{{ t('Virtual IP') }}</h2>
+            <span v-if="detailKeepalived" class="badge" :class="detailKeepalived.state === 'ready' ? 'synced' : detailKeepalived.state === 'error' ? 'error' : 'drift'">{{ t(detailKeepalived.state) }}</span>
           </div>
           <div v-if="zoneOf(selected)?.vip || zoneOf(selected)?.vip6" class="kv-grid">
-            <div><div class="k">Address</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected).vip }}<template v-if="zoneOf(selected).vip && zoneOf(selected).vip6"><br /></template>{{ zoneOf(selected).vip6 }}</div></div>
-            <div><div class="k">This host</div><div class="v">
-              <span v-if="detailKeepalived?.vip_owner" class="badge synced">owner</span>
-              <span v-else-if="detailKeepalived" class="badge offline">standby</span>
-              <span v-else class="muted">no data</span>
+            <div><div class="k">{{ t('Address') }}</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected).vip }}<template v-if="zoneOf(selected).vip && zoneOf(selected).vip6"><br /></template>{{ zoneOf(selected).vip6 }}</div></div>
+            <div><div class="k">{{ t('This host') }}</div><div class="v">
+              <span v-if="detailKeepalived?.vip_owner" class="badge synced">{{ t('owner') }}</span>
+              <span v-else-if="detailKeepalived" class="badge offline">{{ t('standby') }}</span>
+              <span v-else class="muted">{{ t('no data') }}</span>
             </div></div>
-            <div><div class="k">Current owner</div><div class="v">{{ ownerOf(zoneOf(selected)) || '—' }}</div></div>
-            <div><div class="k">Priority</div><div class="v">{{ selected.vrrp_priority }}</div></div>
+            <div><div class="k">{{ t('Current owner') }}</div><div class="v">{{ ownerOf(zoneOf(selected)) || '—' }}</div></div>
+            <div><div class="k">{{ t('Priority') }}</div><div class="v">{{ selected.vrrp_priority }}</div></div>
             <div><div class="k">Interface</div><div class="v mono" style="font-weight:500">{{ detailKeepalived?.interface || selected.vip_interface || 'auto' }}</div></div>
             <div><div class="k">keepalived</div><div class="v mono" style="font-weight:500">{{ detailKeepalived?.version || '—' }}</div></div>
           </div>
           <div v-else class="empty" style="padding:24px">
-            This zone has no VIP. Set one under <router-link to="/zones">Zones</router-link> and clients can use a single address that fails over between balancers.
+            {{ t('This zone has no VIP. Set one under') }} <router-link to="/zones">{{ t('Zones') }}</router-link> {{ t('and clients can use a single address that fails over between balancers.') }}
           </div>
           <div v-if="detailKeepalived?.message" class="alert alert-error" style="margin:0 16px 16px">{{ detailKeepalived.message }}</div>
         </div>
 
         <div class="card">
-          <div class="card-header"><h2>Configuration</h2></div>
+          <div class="card-header"><h2>{{ t('Configuration') }}</h2></div>
           <div v-if="isIpvs(selected)" class="kv-grid">
-            <div><div class="k">Mode</div><div class="v">IPVS direct routing</div></div>
-            <div><div class="k">Service</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected)?.vip ? zoneOf(selected).vip.split('/')[0] + ':53 udp+tcp' : 'no VIP on the zone' }}</div></div>
-            <div><div class="k">Scheduler</div><div class="v">{{ ALGOS.find((a) => a.value === selected.ipvs_algo)?.label.split(' (')[0] || selected.ipvs_algo }}</div></div>
-            <div><div class="k">Health check</div><div class="v" style="font-weight:500">DNS probe every {{ selected.hc_interval_s }}s · down after {{ selected.hc_max_failures }} retries</div></div>
-            <div><div class="k">Config hash</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.applied_hash || '').slice(0, 12) || '—' }}<span v-if="selected.desired_hash && selected.desired_hash !== selected.applied_hash" class="badge drift" style="margin-left:6px">pending</span></div></div>
+            <div><div class="k">{{ t('Mode') }}</div><div class="v">{{ t('IPVS direct routing') }}</div></div>
+            <div><div class="k">{{ t('Service') }}</div><div class="v mono" style="font-weight:500">{{ zoneOf(selected)?.vip ? zoneOf(selected).vip.split('/')[0] + ':53 udp+tcp' : t('no VIP on the zone') }}</div></div>
+            <div><div class="k">{{ t('Scheduler') }}</div><div class="v">{{ algoName(selected.ipvs_algo) }}</div></div>
+            <div><div class="k">{{ t('Health check') }}</div><div class="v" style="font-weight:500">{{ t('DNS probe every {s}s · down after {n} retries', { s: selected.hc_interval_s, n: selected.hc_max_failures }) }}</div></div>
+            <div><div class="k">{{ t('Config hash') }}</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.applied_hash || '').slice(0, 12) || '—' }}<span v-if="selected.desired_hash && selected.desired_hash !== selected.applied_hash" class="badge drift" style="margin-left:6px">{{ t('pending') }}</span></div></div>
           </div>
           <div v-else class="kv-grid">
-            <div><div class="k">Mode</div><div class="v">dnsdist proxy</div></div>
-            <div><div class="k">Listen</div><div class="v mono" style="font-weight:500">{{ (selected.listen_addresses || []).join(', ') || '—' }}</div></div>
-            <div><div class="k">Policy</div><div class="v">{{ POLICIES.find((p) => p.value === selected.policy)?.label.split(' (')[0] || selected.policy }}</div></div>
-            <div><div class="k">Health check</div><div class="v" style="font-weight:500">{{ selected.hc_name }} every {{ selected.hc_interval_s }}s · down after {{ selected.hc_max_failures }}, up after {{ selected.hc_rise }}</div></div>
-            <div><div class="k">EDNS client subnet</div><div class="v">{{ selected.ecs ? 'on' : 'off' }}</div></div>
-            <div><div class="k">Cache</div><div class="v">{{ selected.cache_enabled ? num(selected.cache_max_entries) + ' entries' : 'off' }}</div></div>
-            <div><div class="k">ACL</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.acl || []).join(', ') || 'none' }}</div></div>
-            <div><div class="k">Install</div><div class="v">{{ selected.install_method }}<span v-if="selected.image" class="muted mono" style="font-size:12px"> · {{ selected.image }}</span></div></div>
-            <div><div class="k">Config hash</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.applied_hash || '').slice(0, 12) || '—' }}<span v-if="selected.desired_hash && selected.desired_hash !== selected.applied_hash" class="badge drift" style="margin-left:6px">pending</span></div></div>
+            <div><div class="k">{{ t('Mode') }}</div><div class="v">{{ t('dnsdist proxy') }}</div></div>
+            <div><div class="k">{{ t('Listen') }}</div><div class="v mono" style="font-weight:500">{{ (selected.listen_addresses || []).join(', ') || '—' }}</div></div>
+            <div><div class="k">{{ t('Policy') }}</div><div class="v">{{ policyName(selected.policy) }}</div></div>
+            <div><div class="k">{{ t('Health check') }}</div><div class="v" style="font-weight:500">{{ t('{name} every {s}s · down after {down}, up after {up}', { name: selected.hc_name, s: selected.hc_interval_s, down: selected.hc_max_failures, up: selected.hc_rise }) }}</div></div>
+            <div><div class="k">{{ t('EDNS client subnet') }}</div><div class="v">{{ selected.ecs ? t('on') : t('off') }}</div></div>
+            <div><div class="k">{{ t('Cache') }}</div><div class="v">{{ selected.cache_enabled ? t('{n} entries', { n: num(selected.cache_max_entries) }) : t('off') }}</div></div>
+            <div><div class="k">{{ t('ACL') }}</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.acl || []).join(', ') || t('none') }}</div></div>
+            <div><div class="k">{{ t('Install') }}</div><div class="v">{{ selected.install_method }}<span v-if="selected.image" class="muted mono" style="font-size:12px"> · {{ selected.image }}</span></div></div>
+            <div><div class="k">{{ t('Config hash') }}</div><div class="v mono" style="font-weight:500;font-size:12px">{{ (selected.applied_hash || '').slice(0, 12) || '—' }}<span v-if="selected.desired_hash && selected.desired_hash !== selected.applied_hash" class="badge drift" style="margin-left:6px">{{ t('pending') }}</span></div></div>
           </div>
         </div>
       </div>
@@ -733,211 +732,209 @@ onMounted(load)
   </div>
 
   <!-- Create / edit -->
-  <Modal v-if="showModal" :title="editing ? 'Edit load balancer' : 'Add load balancer'" @close="showModal = false">
+  <Modal v-if="showModal" :title="editing ? t('Edit load balancer') : t('Add load balancer')" @close="showModal = false">
     <div v-if="formError" class="alert alert-error">{{ formError }}</div>
     <div class="form-row">
-      <label>Name</label>
+      <label>{{ t('Name') }}</label>
       <input v-model="form.name" placeholder="lb-home-a" />
     </div>
     <div class="form-grid">
       <div class="form-row">
-        <label>Zone</label>
+        <label>{{ t('Zone') }}</label>
         <select v-model="form.zone_id">
-          <option :value="null">— choose a zone —</option>
-          <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}<template v-if="z.vip"> · VIP {{ z.vip }}</template></option>
+          <option :value="null">— {{ t('choose a zone') }} —</option>
+          <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}<template v-if="z.vip"> · {{ t('VIP') }} {{ z.vip }}</template></option>
         </select>
       </div>
       <div class="form-row">
-        <label>Host</label>
+        <label>{{ t('Host') }}</label>
         <select v-model="form.agent_id" :disabled="!!editing">
-          <option :value="null">— choose a host —</option>
+          <option :value="null">— {{ t('choose a host') }} —</option>
           <option v-for="a in agentChoices" :key="a.id" :value="a.id">{{ a.name }} ({{ a.address }})<template v-if="a.zone_id !== form.zone_id"> · {{ zoneName(a.zone_id) }}</template></option>
         </select>
       </div>
     </div>
     <div class="form-row" style="margin-top:12px">
-      <label>Mode</label>
+      <label>{{ t('Mode') }}</label>
       <select v-model="form.mode">
-        <option v-for="m in MODES" :key="m.value" :value="m.value">{{ m.label }} — {{ m.hint }}</option>
+        <option v-for="m in MODES" :key="m.value" :value="m.value">{{ t(m.label) }} — {{ t(m.hint) }}</option>
       </select>
       <div v-if="editing && form.mode !== editing.mode" class="hint" style="color:var(--amber, #b7791f)">
-        Saving switches every balancer in this zone to {{ form.mode === 'ipvs' ? 'IPVS' : 'dnsdist' }}. The hosts stop the old role and start the new one on their next sync.
+        {{ t('Saving switches every balancer in this zone to {mode}. The hosts stop the old role and start the new one on their next sync.', { mode: form.mode === 'ipvs' ? 'IPVS' : 'dnsdist' }) }}
       </div>
       <div class="hint">
         <template v-if="formIpvs">
-          keepalived programs the kernel's IPVS table on the VIP owner and routes each query to a backend by MAC; the backend replies to the client directly, so AdGuard logs the real client.
-          All balancers in a zone must use the same mode. Every AdGuard in the zone listens on port 53 on its own address.
+          {{ t("keepalived programs the kernel's IPVS table on the VIP owner and routes each query to a backend by MAC; the backend replies to the client directly, so AdGuard logs the real client. All balancers in a zone must use the same mode. Every AdGuard in the zone listens on port 53 on its own address.") }}
         </template>
         <template v-else>
-          The balancer forwards to every enabled AdGuard server in the zone. A host that also runs AdGuard keeps it as a backend on loopback.
+          {{ t('The balancer forwards to every enabled AdGuard server in the zone. A host that also runs AdGuard keeps it as a backend on loopback.') }}
         </template>
       </div>
       <div v-if="formIpvs && formZone?.vip6" class="hint" style="margin-top:6px">
-        The IPv6 VIP gets its own IPVS service. Each AdGuard server needs a stable IPv6 address on the same network as the VIP;
-        the agent reports it, or set it under Servers → Edit → IPv6 address. A server without one only serves IPv4.
+        {{ t('The IPv6 VIP gets its own IPVS service. Each AdGuard server needs a stable IPv6 address on the same network as the VIP; the agent reports it, or set it under Servers → Edit → IPv6 address. A server without one only serves IPv4.') }}
       </div>
-      <div v-if="formMissingVip" class="alert alert-error" style="margin-top:10px">IPVS mode needs a VIP (IPv4 or IPv6) on the zone. Set one under <router-link to="/zones">Zones</router-link> first.</div>
+      <div v-if="formMissingVip" class="alert alert-error" style="margin-top:10px">{{ t('IPVS mode needs a VIP (IPv4 or IPv6) on the zone. Set one under') }} <router-link to="/zones">{{ t('Zones') }}</router-link> {{ t('first.') }}</div>
     </div>
     <div class="form-row checkbox-row" style="margin-top:12px">
       <input type="checkbox" id="lb-enabled" v-model="form.enabled" />
-      <label for="lb-enabled" style="margin:0">Enabled (reconciled and running)</label>
+      <label for="lb-enabled" style="margin:0">{{ t('Enabled (reconciled and running)') }}</label>
     </div>
 
     <template v-if="formIpvs">
-      <h3 style="font-size:14px;margin:18px 0 10px">Scheduling and health check</h3>
+      <h3 style="font-size:14px;margin:18px 0 10px">{{ t('Scheduling and health check') }}</h3>
       <div class="form-row">
-        <label>Scheduler</label>
+        <label>{{ t('Scheduler') }}</label>
         <select v-model="form.ipvs_algo">
-          <option v-for="a in ALGOS" :key="a.value" :value="a.value">{{ a.label }}</option>
+          <option v-for="a in ALGOS" :key="a.value" :value="a.value">{{ t(a.label) }}</option>
         </select>
-        <div class="hint">Source hash keeps a client on one backend, which keeps AdGuard's per-client statistics on a single server.</div>
+        <div class="hint">{{ t("Source hash keeps a client on one backend, which keeps AdGuard's per-client statistics on a single server.") }}</div>
       </div>
       <div class="form-grid">
         <div class="form-row">
-          <label>Check interval (s)</label>
+          <label>{{ t('Check interval (s)') }}</label>
           <input v-model.number="form.hc_interval_s" type="number" min="1" />
         </div>
         <div class="form-row">
-          <label>Retries before down</label>
+          <label>{{ t('Retries before down') }}</label>
           <input v-model.number="form.hc_max_failures" type="number" min="1" />
         </div>
       </div>
-      <div class="hint">keepalived sends a DNS query to each backend on its own address; a failing backend stays in the table at weight 0 so it shows as down.</div>
+      <div class="hint">{{ t('keepalived sends a DNS query to each backend on its own address; a failing backend stays in the table at weight 0 so it shows as down.') }}</div>
     </template>
 
-    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">Listeners and policy</h3>
+    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">{{ t('Listeners and policy') }}</h3>
     <div v-if="!formIpvs" class="form-grid">
       <div class="form-row">
-        <label>Listen addresses</label>
+        <label>{{ t('Listen addresses') }}</label>
         <textarea v-model="form.listen_text" rows="2" placeholder="0.0.0.0:53"></textarea>
-        <div class="hint">One per line. An IPv4 VIP is covered by 0.0.0.0; when the zone has an IPv6 VIP, <span class="mono">[::]:53</span> is added automatically unless you list an IPv6 listener yourself.</div>
+        <div class="hint">{{ t('One per line. An IPv4 VIP is covered by 0.0.0.0; when the zone has an IPv6 VIP,') }} <span class="mono">[::]:53</span> {{ t('is added automatically unless you list an IPv6 listener yourself.') }}</div>
       </div>
       <div class="form-row">
-        <label>Policy</label>
+        <label>{{ t('Policy') }}</label>
         <select v-model="form.policy">
-          <option v-for="p in POLICIES" :key="p.value" :value="p.value">{{ p.label }}</option>
+          <option v-for="p in POLICIES" :key="p.value" :value="p.value">{{ t(p.label) }}</option>
         </select>
       </div>
     </div>
     <div v-if="!formIpvs" class="form-row checkbox-row">
       <input type="checkbox" id="lb-ecs" v-model="form.ecs" />
-      <label for="lb-ecs" style="margin:0">Add the client's subnet (EDNS Client Subnet) to forwarded queries</label>
+      <label for="lb-ecs" style="margin:0">{{ t("Add the client's subnet (EDNS Client Subnet) to forwarded queries") }}</label>
     </div>
-    <div v-if="!formIpvs" class="hint">AdGuard Home shows the subnet in query-log details, but it identifies clients by source address, which behind a balancer is the balancer's own. Per-client rules in AdGuard do not apply to balanced traffic.</div>
+    <div v-if="!formIpvs" class="hint">{{ t("AdGuard Home shows the subnet in query-log details, but it identifies clients by source address, which behind a balancer is the balancer's own. Per-client rules in AdGuard do not apply to balanced traffic.") }}</div>
 
-    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">Health check</h3>
+    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">{{ t('Health check') }}</h3>
     <div v-if="!formIpvs" class="form-grid">
       <div class="form-row">
-        <label>Query name</label>
+        <label>{{ t('Query name') }}</label>
         <input v-model="form.hc_name" placeholder="a.root-servers.net." />
       </div>
       <div class="form-row">
         <label>Mode</label>
         <select v-model="form.hc_mode">
-          <option value="auto">Active (probe every interval)</option>
-          <option value="lazy">Lazy (probe only after failures)</option>
+          <option value="auto">{{ t('Active (probe every interval)') }}</option>
+          <option value="lazy">{{ t('Lazy (probe only after failures)') }}</option>
         </select>
       </div>
       <div class="form-row">
-        <label>Interval (s)</label>
+        <label>{{ t('Interval (s)') }}</label>
         <input v-model.number="form.hc_interval_s" type="number" min="1" />
       </div>
       <div class="form-row">
-        <label>Failures before down</label>
+        <label>{{ t('Failures before down') }}</label>
         <input v-model.number="form.hc_max_failures" type="number" min="1" />
       </div>
       <div class="form-row">
-        <label>Successes before up</label>
+        <label>{{ t('Successes before up') }}</label>
         <input v-model.number="form.hc_rise" type="number" min="1" />
       </div>
     </div>
 
-    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">Cache</h3>
+    <h3 v-if="!formIpvs" style="font-size:14px;margin:18px 0 10px">{{ t('Cache') }}</h3>
     <div v-if="!formIpvs" class="form-row checkbox-row">
       <input type="checkbox" id="lb-cache" v-model="form.cache_enabled" />
-      <label for="lb-cache" style="margin:0">Cache answers in dnsdist</label>
+      <label for="lb-cache" style="margin:0">{{ t('Cache answers in dnsdist') }}</label>
     </div>
     <div class="form-row" v-if="!formIpvs && form.cache_enabled">
-      <label>Max entries</label>
+      <label>{{ t('Max entries') }}</label>
       <input v-model.number="form.cache_max_entries" type="number" min="1000" />
     </div>
-    <div v-if="!formIpvs" class="hint">Off by default: AdGuard already caches, and a cache in front of it undercounts AdGuard's statistics and can serve an answer after a blocking rule changed.</div>
+    <div v-if="!formIpvs" class="hint">{{ t("Off by default: AdGuard already caches, and a cache in front of it undercounts AdGuard's statistics and can serve an answer after a blocking rule changed.") }}</div>
 
-    <h3 style="font-size:14px;margin:18px 0 10px">{{ formIpvs ? 'VRRP' : 'Access and VRRP' }}</h3>
+    <h3 style="font-size:14px;margin:18px 0 10px">{{ formIpvs ? 'VRRP' : t('Access and VRRP') }}</h3>
     <div v-if="!formIpvs" class="form-row">
-      <label>Allowed client networks (ACL)</label>
+      <label>{{ t('Allowed client networks (ACL)') }}</label>
       <textarea v-model="form.acl_text" rows="3"></textarea>
-      <div class="hint">CIDRs, one per line. Queries from anywhere else are dropped.</div>
+      <div class="hint">{{ t('CIDRs, one per line. Queries from anywhere else are dropped.') }}</div>
     </div>
     <div class="form-grid">
       <div class="form-row">
-        <label>VRRP priority</label>
+        <label>{{ t('VRRP priority') }}</label>
         <input v-model.number="form.vrrp_priority" type="number" min="1" max="254" :disabled="!formZone?.vip && !formZone?.vip6" />
-        <div class="hint">{{ (formZone?.vip || formZone?.vip6) ? 'Highest priority holds the VIP ' + [formZone.vip, formZone.vip6].filter(Boolean).join(' and ') + '.' : 'The zone has no VIP.' }}</div>
+        <div class="hint">{{ (formZone?.vip || formZone?.vip6) ? t('Highest priority holds the VIP {vips}.', { vips: [formZone.vip, formZone.vip6].filter(Boolean).join(' ' + t('and') + ' ') }) : t('The zone has no VIP.') }}</div>
       </div>
       <div class="form-row">
-        <label>VIP interface</label>
-        <input v-model="form.vip_interface" placeholder="auto" :disabled="!formZone?.vip && !formZone?.vip6" />
+        <label>{{ t('VIP interface') }}</label>
+        <input v-model="form.vip_interface" :placeholder="t('auto')" :disabled="!formZone?.vip && !formZone?.vip6" />
       </div>
     </div>
     <div v-if="!formIpvs" class="form-grid">
       <div class="form-row">
-        <label>Install method</label>
+        <label>{{ t('Install method') }}</label>
         <select v-model="form.install_method">
-          <option value="docker">Docker container</option>
-          <option value="bare_metal">Distro package</option>
+          <option value="docker">{{ t('Docker container') }}</option>
+          <option value="bare_metal">{{ t('Distro package') }}</option>
         </select>
       </div>
       <div class="form-row">
-        <label>Image</label>
+        <label>{{ t('Image') }}</label>
         <input v-model="form.image" :disabled="form.install_method !== 'docker'" placeholder="powerdns/dnsdist-20:2.0.8" />
       </div>
     </div>
     <template #footer>
-      <button class="btn" @click="showModal = false">Cancel</button>
+      <button class="btn" @click="showModal = false">{{ t('Cancel') }}</button>
       <button class="btn btn-primary" :disabled="saving || !form.name || !form.zone_id || !form.agent_id || formMissingVip" @click="save">
-        <span v-if="saving" class="spinner"></span><span>Save</span>
+        <span v-if="saving" class="spinner"></span><span>{{ t('Save') }}</span>
       </button>
     </template>
   </Modal>
 
   <!-- Backend override -->
-  <Modal v-if="backendTarget" :title="`Backend — ${backendTarget.backend.server_name}`" @close="backendTarget = null">
+  <Modal v-if="backendTarget" :title="t('Backend — {name}', { name: backendTarget.backend.server_name })" @close="backendTarget = null">
     <div v-if="backendError" class="alert alert-error">{{ backendError }}</div>
     <div class="form-row checkbox-row">
       <input type="checkbox" id="be-enabled" v-model="backendForm.enabled" />
-      <label for="be-enabled" style="margin:0">Include this server as a backend</label>
+      <label for="be-enabled" style="margin:0">{{ t('Include this server as a backend') }}</label>
     </div>
     <div class="form-grid">
       <div class="form-row">
-        <label>Weight</label>
+        <label>{{ t('Weight') }}</label>
         <input v-model.number="backendForm.weight" type="number" min="1" />
-        <div class="hint">Used by weighted policies. Higher gets more queries.</div>
+        <div class="hint">{{ t('Used by weighted policies. Higher gets more queries.') }}</div>
       </div>
       <div class="form-row">
-        <label>Order</label>
+        <label>{{ t('Order') }}</label>
         <input v-model.number="backendForm.order" type="number" min="1" />
-        <div class="hint">Lower is preferred by least-outstanding and first-available.</div>
+        <div class="hint">{{ t('Lower is preferred by least-outstanding and first-available.') }}</div>
       </div>
     </div>
     <template #footer>
-      <button class="btn" @click="backendTarget = null">Cancel</button>
-      <button class="btn btn-primary" @click="saveBackend">Save</button>
+      <button class="btn" @click="backendTarget = null">{{ t('Cancel') }}</button>
+      <button class="btn btn-primary" @click="saveBackend">{{ t('Save') }}</button>
     </template>
   </Modal>
 
-  <Modal v-if="logsTarget" size="lg" :title="`${logsService} logs — ${agentName(logsTarget.agent_id)}`" @close="logsTarget = null">
+  <Modal v-if="logsTarget" size="lg" :title="t('{service} logs — {host}', { service: logsService, host: agentName(logsTarget.agent_id) })" @close="logsTarget = null">
     <div class="flex" style="gap:10px;margin-bottom:12px">
       <select v-model="logsService" style="width:auto" @change="fetchLogs">
         <option v-if="!isIpvs(logsTarget)" value="dnsdist">dnsdist</option>
         <option value="keepalived">keepalived</option>
         <option value="agent">agent</option>
       </select>
-      <button class="btn btn-sm" :disabled="logsLoading" @click="fetchLogs">{{ logsLoading ? 'Loading…' : 'Reload' }}</button>
+      <button class="btn btn-sm" :disabled="logsLoading" @click="fetchLogs">{{ logsLoading ? t('Loading…') : t('Reload') }}</button>
     </div>
     <div v-if="logsError" class="alert alert-error">{{ logsError }}</div>
-    <pre v-else-if="logs" class="log-box mono">{{ logs.length ? logs.join('\n') : '(no output)' }}</pre>
-    <div v-else class="muted">Loading…</div>
-    <template #footer><button class="btn btn-primary" @click="logsTarget = null">Close</button></template>
+    <pre v-else-if="logs" class="log-box mono">{{ logs.length ? logs.join('\n') : t('(no output)') }}</pre>
+    <div v-else class="muted">{{ t('Loading…') }}</div>
+    <template #footer><button class="btn btn-primary" @click="logsTarget = null">{{ t('Close') }}</button></template>
   </Modal>
 </template>
