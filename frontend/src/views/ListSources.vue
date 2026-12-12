@@ -9,6 +9,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
+import Icon from '../components/Icon.vue'
+import ActionMenu from '../components/ActionMenu.vue'
 
 const auth = useAuth()
 const sources = ref([])
@@ -24,6 +26,18 @@ function ago(d) {
   if (!d) return 'never'
   const s = Math.max(0, (Date.now() - new Date(d.endsWith('Z') || d.includes('+') ? d : d + 'Z').getTime()) / 1000)
   return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`
+}
+// When the background job will fetch this source next.
+function nextRefresh(s) {
+  if (!s.enabled) return '—'
+  if (!s.last_attempt_at) return 'Soon'
+  const at = s.last_attempt_at
+  const last = new Date(at.endsWith('Z') || at.includes('+') ? at : at + 'Z').getTime()
+  const wait = (s.last_error ? 5 / 60 : Math.max(1, s.interval_hours)) * 3600 * 1000
+  const left = Math.round((last + wait - Date.now()) / 60000)
+  if (left <= 0) return 'Due now'
+  const h = Math.floor(left / 60), m = left % 60
+  return h ? `${h} h ${m} min` : `${m} min`
 }
 const state = (s) => (!s.enabled ? 'off' : s.last_error ? 'error' : s.last_ok_at ? 'ok' : 'new')
 
@@ -121,36 +135,38 @@ async function openHistory(s) {
     <TableSearch v-model="paged.query.value" :total="sources.length" placeholder="Search sources" />
     <div class="card">
       <table class="stack">
-        <thead><tr><th>Source</th><th>Type</th><th>Domains</th><th>Last refresh</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Source</th><th>Type</th><th>Status</th><th>Domains</th><th>Last refresh</th><th>Next refresh</th><th></th></tr></thead>
         <tbody>
           <tr v-for="s in paged.shown.value" :key="s.id">
-            <td class="c-host" data-label="Source">
-              <strong>{{ s.name }}</strong>
-              <div class="muted mono" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="s.url">{{ s.url }}</div>
-            </td>
+            <td class="c-host" data-label="Source"><strong>{{ s.name }}</strong></td>
             <td data-label="Type">
-              <span class="badge" :class="s.role === 'allowlist' ? 'synced' : 'drift'">{{ s.role === 'allowlist' ? 'allow' : 'block' }}</span>
-              <span class="muted" style="margin-left:6px">{{ s.kind === 'builtin' ? 'old type' : 'imported list' }}</span>
+              <span class="badge" :class="s.role === 'allowlist' ? 'synced' : 'drift'">{{ s.role === 'allowlist' ? 'Allowlist' : 'Blocklist' }}</span>
+            </td>
+            <td data-label="Status">
+              <span class="status-dot" :class="state(s)"></span>{{ { off: 'Off', ok: 'Up', error: 'Down', new: 'Waiting' }[state(s)] }}
+              <div v-if="state(s) === 'error'" class="hint" style="color:var(--red);max-width:260px" :title="s.last_error">
+                {{ s.last_error }}<template v-if="s.last_ok_at"> Using the list from {{ ago(s.last_ok_at) }}.</template>
+              </div>
             </td>
             <td data-label="Domains">{{ num(s.domain_count) }}</td>
             <td data-label="Last refresh"><span :title="fmt(s.last_ok_at)">{{ ago(s.last_ok_at) }}</span></td>
-            <td data-label="Status">
-              <span v-if="state(s) === 'off'" class="badge offline">off</span>
-              <span v-else-if="state(s) === 'ok'" class="badge synced">ok</span>
-              <span v-else-if="state(s) === 'new'" class="badge">waiting</span>
-              <div v-else class="hint" style="color:var(--red);max-width:300px" :title="s.last_error">{{ s.last_error }}</div>
-              <div v-if="state(s) === 'error' && s.last_ok_at" class="hint">still using the list from {{ ago(s.last_ok_at) }}</div>
-            </td>
+            <td data-label="Next refresh">{{ nextRefresh(s) }}</td>
             <td class="row-actions">
-              <button v-if="auth.isEditor" class="btn btn-sm" :disabled="busy > 0 || !s.enabled" @click="refreshNow(s)">Refresh</button>
-              <button class="btn btn-sm" @click="openHistory(s)">History</button>
-              <button v-if="auth.isEditor" class="btn btn-sm" @click="open(s)">Edit</button>
-              <button v-if="auth.isEditor" class="badge" :class="s.enabled ? 'synced' : 'offline'" style="cursor:pointer;border:none"
-                      @click="toggle(s)">{{ s.enabled ? 'on' : 'off' }}</button>
+              <button v-if="auth.isEditor" class="btn btn-sm btn-icon" title="Refresh now" aria-label="Refresh now"
+                      :disabled="busy > 0 || !s.enabled" @click="refreshNow(s)"><Icon name="refresh" :size="16" /></button>
+              <button v-if="auth.isEditor" class="btn btn-sm btn-icon" title="Edit" aria-label="Edit" @click="open(s)"><Icon name="edit" :size="16" /></button>
+              <ActionMenu>
+                <button class="menu-item" @click="openHistory(s)">History</button>
+                <template v-if="auth.isEditor">
+                  <button class="menu-item" @click="toggle(s)">{{ s.enabled ? 'Disable' : 'Enable' }}</button>
+                  <div class="menu-divider"></div>
+                  <button class="menu-item danger" @click="remove(s)">Delete</button>
+                </template>
+              </ActionMenu>
             </td>
           </tr>
-          <tr v-if="sources.length && !paged.filtered.value.length"><td colspan="6" class="empty">Nothing matches “{{ paged.query.value }}”.</td></tr>
-          <tr v-if="!sources.length && !loading"><td colspan="6" class="empty">No sources yet. Add a list by its web address.</td></tr>
+          <tr v-if="sources.length && !paged.filtered.value.length"><td colspan="7" class="empty">Nothing matches “{{ paged.query.value }}”.</td></tr>
+          <tr v-if="!sources.length && !loading"><td colspan="7" class="empty">No sources yet. Add a list by its web address.</td></tr>
         </tbody>
       </table>
     </div>

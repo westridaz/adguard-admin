@@ -778,3 +778,8 @@ a.stat-tile:hover { background: var(--hover); }
 
 .table-search { width: 100%; max-width: 360px; margin: 0 0 12px; }
 .pager { display: flex; align-items: center; gap: 12px; padding: 12px 4px 0; }
+
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: var(--text-muted); vertical-align: middle; }
+.status-dot.ok { background: var(--green); }
+.status-dot.error { background: var(--red); }
+.status-dot.new { background: #e0a526; }
