@@ -7,6 +7,7 @@ import { useAuth } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import ActionMenu from '../components/ActionMenu.vue'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import { t, tn, localeTag } from '../i18n'
 
 const auth = useAuth()
 const servers = ref([])
@@ -84,11 +85,11 @@ async function openUi(s) {
     // app's localStorage (which holds the admin token).
     uiSandbox.value = data.sandbox || DEFAULT_UI_SANDBOX
   } catch (e) {
-    uiError.value = e.response?.data?.detail || 'Could not start UI session'
+    uiError.value = e.response?.data?.detail || t('Could not start UI session')
   }
 }
 
-const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || 'Unzoned'
+const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || t('Unzoned')
 
 async function load() {
   const [s, z] = await Promise.all([api.get('/servers'), api.get('/zones')])
@@ -99,7 +100,7 @@ async function load() {
 }
 
 const agentOf = (id) => agents.value.find((a) => a.id === id)
-const hostName = (s) => agentOf(s.agent_id)?.name || (s.agent_id ? `host #${s.agent_id}` : null)
+const hostName = (s) => agentOf(s.agent_id)?.name || (s.agent_id ? t('host #{id}', { id: s.agent_id }) : null)
 // The AdGuard role as the agent reports it; only worth showing when it is not simply ready.
 function roleState(s) {
   const st = s.agent_state
@@ -155,8 +156,8 @@ async function save() {
   if (editing.value && !payload.password) delete payload.password // keep existing
   const changesAgentPassword = !!(payload.agent_id && payload.password)
   if (changesAgentPassword) {
-    if (payload.password.length < 8) { error.value = 'The password needs at least 8 characters.'; return }
-    if (payload.password !== repeat) { error.value = 'The two passwords do not match.'; return }
+    if (payload.password.length < 8) { error.value = t('The password needs at least 8 characters.'); return }
+    if (payload.password !== repeat) { error.value = t('The two passwords do not match.'); return }
   }
   if (payload.agent_id) {
     // Agent-managed: the control plane owns the URL and the username; the
@@ -177,29 +178,29 @@ async function save() {
       created = (await api.post('/servers', payload)).data
     }
     showModal.value = false
-    if (changesAgentPassword) msg.value = `${editing.value.name}: the new password is being applied on the host. AdGuard restarts there for a few seconds.`
+    if (changesAgentPassword) msg.value = t('{name}: the new password is being applied on the host. AdGuard restarts there for a few seconds.', { name: editing.value.name })
     const notes = []
     if (created && wantImport) {
       try {
         const { data } = await api.post(`/servers/${created.id}/import`, null, { params: { scope: importScopeChoice } })
-        notes.push(`${data.imported} record(s) imported`)
-      } catch (e) { notes.push(`record import failed: ${e.response?.data?.detail || 'error'}`) }
+        notes.push(t('{n} record(s) imported', { n: data.imported }))
+      } catch (e) { notes.push(t('record import failed: {why}', { why: e.response?.data?.detail || t('error') })) }
     }
     if (created && wantSettings) {
       try {
         const { data } = await api.post(`/servers/${created.id}/import-settings`, null, { params: { scope: settingsScopeChoice } })
-        notes.push(`${data.upstreams_imported} upstream(s), ${data.forward_zones_imported} forward zone(s) imported`)
-      } catch (e) { notes.push(`settings import failed: ${e.response?.data?.detail || 'error'}`) }
+        notes.push(t('{up} upstream(s), {fz} forward zone(s) imported', { up: data.upstreams_imported, fz: data.forward_zones_imported }))
+      } catch (e) { notes.push(t('settings import failed: {why}', { why: e.response?.data?.detail || t('error') })) }
     }
     if (created && wantFiltering) {
       try {
         const { data } = await api.post(`/servers/${created.id}/import-filtering`, null, { params: { scope: filteringScopeChoice } })
-        notes.push(`${data.filters_imported} list(s), ${data.blocked_services_imported} blocked service(s) imported`)
-      } catch (e) { notes.push(`filtering import failed: ${e.response?.data?.detail || 'error'}`) }
+        notes.push(t('{lists} list(s), {svc} blocked service(s) imported', { lists: data.filters_imported, svc: data.blocked_services_imported }))
+      } catch (e) { notes.push(t('filtering import failed: {why}', { why: e.response?.data?.detail || t('error') })) }
     }
     if (notes.length) msg.value = `${created.name}: ${notes.join('; ')}.`
     await load()
-  } catch (e) { error.value = e.response?.data?.detail || 'Save failed' }
+  } catch (e) { error.value = e.response?.data?.detail || t('Save failed') }
 }
 
 function openImport(s) {
@@ -211,11 +212,11 @@ async function runImport() {
   importing.value = true
   try {
     const { data } = await api.post(`/servers/${importTarget.value.id}/import`, null, { params: { scope: importScope.value } })
-    msg.value = `Imported ${data.imported} record(s) from ${importTarget.value.name}; ${data.skipped} already existed.`
+    msg.value = t('Imported {n} record(s) from {name}; {skipped} already existed.', { n: data.imported, name: importTarget.value.name, skipped: data.skipped })
     importTarget.value = null
     await load()
   } catch (e) {
-    msg.value = `Import failed: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Import failed: {why}', { why: e.response?.data?.detail || t('unknown error') })
   } finally {
     importing.value = false
   }
@@ -230,11 +231,11 @@ async function runImportSettings() {
   importing.value = true
   try {
     const { data } = await api.post(`/servers/${settingsTarget.value.id}/import-settings`, null, { params: { scope: settingsScope.value } })
-    msg.value = `Imported ${data.upstreams_imported} upstream(s) and ${data.forward_zones_imported} forward zone(s) from ${settingsTarget.value.name}.`
+    msg.value = t('Imported {up} upstream(s) and {fz} forward zone(s) from {name}.', { up: data.upstreams_imported, fz: data.forward_zones_imported, name: settingsTarget.value.name })
     settingsTarget.value = null
     await load()
   } catch (e) {
-    msg.value = `Settings import failed: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Settings import failed: {why}', { why: e.response?.data?.detail || t('unknown error') })
   } finally {
     importing.value = false
   }
@@ -249,11 +250,11 @@ async function runImportFiltering() {
   importing.value = true
   try {
     const { data } = await api.post(`/servers/${filteringTarget.value.id}/import-filtering`, null, { params: { scope: filteringScope.value } })
-    msg.value = `Imported ${data.filters_imported} list(s) and ${data.blocked_services_imported} blocked service(s) from ${filteringTarget.value.name}.`
+    msg.value = t('Imported {lists} list(s) and {svc} blocked service(s) from {name}.', { lists: data.filters_imported, svc: data.blocked_services_imported, name: filteringTarget.value.name })
     filteringTarget.value = null
     await load()
   } catch (e) {
-    msg.value = `Filtering import failed: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Filtering import failed: {why}', { why: e.response?.data?.detail || t('unknown error') })
   } finally {
     importing.value = false
   }
@@ -271,8 +272,8 @@ async function openCreds(s) {
     creds.value = (await api.post(`/servers/${s.id}/credentials`)).data
   } catch (e) {
     credsError.value = e.response?.status === 403
-      ? 'Only administrators can reveal stored server credentials.'
-      : e.response?.data?.detail || 'Could not read credentials'
+      ? t('Only administrators can reveal stored server credentials.')
+      : e.response?.data?.detail || t('Could not read credentials')
   }
 }
 
@@ -285,7 +286,7 @@ async function copyCred(text, which) {
 }
 
 async function remove(s) {
-  if (!confirm(`Delete server "${s.name}"?`)) return
+  if (!confirm(t('Delete server "{name}"?', { name: s.name }))) return
   await api.delete(`/servers/${s.id}`)
   await load()
 }
@@ -301,7 +302,7 @@ async function test(s) {
 async function sync(s) {
   syncingId.value = s.id
   try { await api.post(`/sync/run/${s.id}`) }
-  catch (e) { msg.value = `Sync failed to start: ${e.response?.data?.detail || 'unknown error'}` }
+  catch (e) { msg.value = t('Sync failed to start: {why}', { why: e.response?.data?.detail || t('unknown error') }) }
   finally { syncingId.value = null }
 }
 
@@ -314,46 +315,45 @@ function openUnmanaged(s) {
 async function removeUnmanaged() {
   const s = unmanagedTarget.value
   const n = s.unmanaged_rewrites.length
-  if (!confirm(`Remove ${n} rewrite${n === 1 ? '' : 's'} from ${s.name}? They were not created by AdGuard Admin, so this cannot be undone from here.`)) return
+  if (!confirm(t('Remove {n} from {name}? They were not created by AdGuard Admin, so this cannot be undone from here.', { n: tn('{n} rewrite', '{n} rewrites', n), name: s.name }))) return
   cleaning.value = true
   try {
     await api.post(`/sync/run/${s.id}/remove-unmanaged`)
-    msg.value = `Removing ${n} unmanaged rewrite${n === 1 ? '' : 's'} from ${s.name}…`
+    msg.value = t('Removing {n} from {name}…', { n: tn('{n} unmanaged rewrite', '{n} unmanaged rewrites', n), name: s.name })
     unmanagedTarget.value = null
   } catch (e) {
-    msg.value = `Could not start the cleanup: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Could not start the cleanup: {why}', { why: e.response?.data?.detail || t('unknown error') })
   } finally { cleaning.value = false }
 }
 
 async function update(s) {
-  if (!confirm(`Update ${s.name} to AdGuard Home ${s.latest_version}? AdGuard restarts, briefly interrupting DNS on this server.`)) return
+  if (!confirm(t('Update {name} to AdGuard Home {version}? AdGuard restarts, briefly interrupting DNS on this server.', { name: s.name, version: s.latest_version }))) return
   updatingId.value = s.id
   try {
     const { data } = await api.post(`/updates/${s.id}/run`)
     msg.value = `${data.server_name}: ${data.message}`
     await load()
   } catch (e) {
-    msg.value = `Update failed: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Update failed: {why}', { why: e.response?.data?.detail || t('unknown error') })
   } finally { updatingId.value = null }
 }
 
 async function reinstall(s) {
   const ok = confirm(
-    `Reinstall AdGuard Home on ${s.name}?\n\n` +
-    `This deletes the instance's own settings, query log and statistics on that host, ` +
-    `then re-runs AdGuard's first-run setup. The control plane's records and settings are re-applied afterwards.`
+    t('Reinstall AdGuard Home on {name}?', { name: s.name }) + '\n\n' +
+    t("This deletes the instance's own settings, query log and statistics on that host, then re-runs AdGuard's first-run setup. The control plane's records and settings are re-applied afterwards.")
   )
   if (!ok) return
   try {
     await api.post(`/servers/${s.id}/reinstall`)
-    msg.value = `Reinstall started on ${s.name}; the host re-runs AdGuard's first-run setup.`
+    msg.value = t("Reinstall started on {name}; the host re-runs AdGuard's first-run setup.", { name: s.name })
     await load()
   } catch (e) {
-    msg.value = `Reinstall failed: ${e.response?.data?.detail || 'unknown error'}`
+    msg.value = t('Reinstall failed: {why}', { why: e.response?.data?.detail || t('unknown error') })
   }
 }
 
-function fmt(d) { return d ? new Date(d).toLocaleString() : '—' }
+function fmt(d) { return d ? new Date(d).toLocaleString(localeTag()) : '—' }
 
 let unsubscribe = null
 onMounted(() => {
@@ -366,40 +366,40 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
 
 <template>
   <div class="topbar">
-    <h1>Servers</h1>
-    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">+ Add server</button>
+    <h1>{{ t('Servers') }}</h1>
+    <button v-if="auth.isEditor" class="btn btn-primary" @click="openCreate">{{ t('+ Add server') }}</button>
   </div>
   <div class="content">
     <div v-if="msg" class="alert alert-success" @click="msg = ''">{{ msg }}</div>
     <div class="card">
       <table>
         <thead><tr>
-          <th style="cursor:pointer" @click="sortBy('status')">Status{{ sortArrow('status') }}</th>
-          <th style="cursor:pointer" @click="sortBy('name')">Server{{ sortArrow('name') }}</th>
-          <th style="cursor:pointer" @click="sortBy('zone')">Zone{{ sortArrow('zone') }}</th>
-          <th>Host</th>
-          <th style="cursor:pointer" @click="sortBy('version')">Version{{ sortArrow('version') }}</th>
-          <th>Sync</th><th>Balancer</th><th>Manages</th><th>Last synced</th><th></th>
+          <th style="cursor:pointer" @click="sortBy('status')">{{ t('Status') }}{{ sortArrow('status') }}</th>
+          <th style="cursor:pointer" @click="sortBy('name')">{{ t('Server') }}{{ sortArrow('name') }}</th>
+          <th style="cursor:pointer" @click="sortBy('zone')">{{ t('Zone') }}{{ sortArrow('zone') }}</th>
+          <th>{{ t('Host') }}</th>
+          <th style="cursor:pointer" @click="sortBy('version')">{{ t('Version') }}{{ sortArrow('version') }}</th>
+          <th>{{ t('Sync') }}</th><th>{{ t('Balancer') }}</th><th>{{ t('Manages') }}</th><th>{{ t('Last synced') }}</th><th></th>
         </tr></thead>
         <tbody>
           <tr v-for="s in sortedServers" :key="s.id">
-            <td><span class="badge" :class="s.status"><span class="dot"></span>{{ s.status }}</span></td>
+            <td><span class="badge" :class="s.status"><span class="dot"></span>{{ t(s.status) }}</span></td>
             <td>
               <strong>{{ s.name }}</strong>
-              <span v-if="!s.enabled" class="badge offline" style="margin-left:6px">disabled</span>
+              <span v-if="!s.enabled" class="badge offline" style="margin-left:6px">{{ t('disabled') }}</span>
               <div class="muted mono">{{ s.url }}</div>
               <div v-if="roleState(s)" class="hint">
                 <span class="badge" :class="roleClass(roleState(s).state)">{{ roleState(s).state }}</span>
                 <span v-if="roleState(s).message" :style="roleState(s).state === 'error' ? 'color:var(--red)' : ''" style="margin-left:6px">{{ roleState(s).message }}</span>
               </div>
               <div v-if="s.password_change_pending" class="hint">
-                <span class="badge provisioning">password</span>
-                <span style="margin-left:6px">New password is being applied on the host</span>
+                <span class="badge provisioning">{{ t('password') }}</span>
+                <span style="margin-left:6px">{{ t('New password is being applied on the host') }}</span>
               </div>
               <div v-if="s.last_error" class="hint" style="color:var(--red)">{{ s.last_error }}</div>
               <div v-if="testResult[s.id]" class="hint">
-                <span v-if="testResult[s.id].loading">Testing…</span>
-                <span v-else-if="testResult[s.id].ok" style="color:var(--green-dark)">✓ v{{ testResult[s.id].version }}, {{ testResult[s.id].rewrite_count }} rewrites</span>
+                <span v-if="testResult[s.id].loading">{{ t('Testing…') }}</span>
+                <span v-else-if="testResult[s.id].ok" style="color:var(--green-dark)">✓ v{{ testResult[s.id].version }}, {{ tn('{n} rewrite', '{n} rewrites', testResult[s.id].rewrite_count) }}</span>
                 <span v-else style="color:var(--red)">✗ {{ testResult[s.id].error }}</span>
               </div>
             </td>
@@ -407,308 +407,299 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
             <td>
               <template v-if="s.agent_id">
                 <router-link to="/hosts" style="font-weight:600">{{ hostName(s) }}</router-link>
-                <div class="hint">agent-managed · DNS :{{ s.dns_port ?? 53 }}<span v-if="s.expose_web_ui"> · UI on LAN</span></div>
+                <div class="hint">{{ t('agent-managed') }} · DNS :{{ s.dns_port ?? 53 }}<span v-if="s.expose_web_ui"> · {{ t('UI on LAN') }}</span></div>
               </template>
-              <span v-else class="badge offline" title="Added by URL; managed over AdGuard's own API">direct</span>
+              <span v-else class="badge offline" :title="t('Added by URL; managed over AdGuard\'s own API')">{{ t('direct') }}</span>
             </td>
             <td>
               <span class="mono">{{ s.version || '—' }}</span>
               <router-link v-if="s.update_available" class="badge drift" style="margin-left:6px"
-                 :title="`Update available: ${s.latest_version}`" to="/updates">↑ {{ s.latest_version }}</router-link>
+                 :title="t('Update available: {version}', { version: s.latest_version })" to="/updates">↑ {{ s.latest_version }}</router-link>
               <span v-if="s.auto_update" class="badge global" style="margin-left:4px"
                     :title="s.install_method === 'docker' && !s.agent_id
-                      ? 'Kept up to date by the on-box updater'
-                      : 'Kept up to date by AdGuard Admin'">auto-update</span>
+                      ? t('Kept up to date by the on-box updater')
+                      : t('Kept up to date by AdGuard Admin')">{{ t('auto-update') }}</span>
             </td>
             <td>
-              <span v-if="serverActivity(s.id) === 'running'" class="badge syncing"><span class="spinner dark"></span>Syncing</span>
-              <span v-else-if="serverActivity(s.id) === 'queued'" class="badge syncing">Queued</span>
-              <span v-else-if="!s.enabled" class="badge offline" title="Sync is off for this server">Off</span>
-              <span v-else-if="s.in_sync" class="badge synced">In sync</span>
-              <span v-else class="badge drift" :title="s.last_error || 'Differs from what is defined here; the next sync repairs it'">Drift</span>
+              <span v-if="serverActivity(s.id) === 'running'" class="badge syncing"><span class="spinner dark"></span>{{ t('Syncing') }}</span>
+              <span v-else-if="serverActivity(s.id) === 'queued'" class="badge syncing">{{ t('Queued') }}</span>
+              <span v-else-if="!s.enabled" class="badge offline" :title="t('Sync is off for this server')">{{ t('Off') }}</span>
+              <span v-else-if="s.in_sync" class="badge synced">{{ t('In sync') }}</span>
+              <span v-else class="badge drift" :title="s.last_error || t('Differs from what is defined here; the next sync repairs it')">{{ t('Drift') }}</span>
               <div v-if="s.unmanaged_rewrites?.length" class="hint">
                 <a href="#" @click.prevent="openUnmanaged(s)"
-                   title="Rewrites on the server that AdGuard Admin did not create">{{ s.unmanaged_rewrites.length }} unmanaged</a>
+                   :title="t('Rewrites on the server that AdGuard Admin did not create')">{{ t('{n} unmanaged', { n: s.unmanaged_rewrites.length }) }}</a>
               </div>
             </td>
             <td>
               <template v-if="lbSummary(s)">
-                <span v-if="lbSummary(s).drained" class="badge drained">drained</span>
-                <span v-else-if="lbSummary(s).down && !lbSummary(s).up" class="badge down" title="Every balancer marks this server down">down</span>
-                <span v-else-if="lbSummary(s).down" class="badge drift" :title="`${lbSummary(s).up} balancer(s) see it up, ${lbSummary(s).down} down`">partly down</span>
-                <span v-else class="badge up">up</span>
+                <span v-if="lbSummary(s).drained" class="badge drained">{{ t('drained') }}</span>
+                <span v-else-if="lbSummary(s).down && !lbSummary(s).up" class="badge down" :title="t('Every balancer marks this server down')">{{ t('down') }}</span>
+                <span v-else-if="lbSummary(s).down" class="badge drift" :title="t('{up} balancer(s) see it up, {down} down', { up: lbSummary(s).up, down: lbSummary(s).down })">{{ t('partly down') }}</span>
+                <span v-else class="badge up">{{ t('up') }}</span>
                 <div class="hint">{{ lbSummary(s).qps != null ? Number(lbSummary(s).qps).toFixed(1) + ' qps · ' : '' }}{{ lbSummary(s).balancers.map((b) => b.mode ? `${b.name} (${b.mode})` : b.name).join(', ') }}</div>
               </template>
               <span v-else class="muted">—</span>
             </td>
             <td>
               <span class="badges">
-                <span class="badge global">records</span>
-                <span v-if="s.manage_upstreams" class="badge global">DNS settings</span>
-                <span v-if="s.manage_filtering" class="badge global">filtering</span>
-                <span v-if="s.manage_settings" class="badge global">settings</span>
-                <span v-if="s.manage_clients" class="badge global">clients</span>
-                <span v-if="s.manage_dhcp" class="badge global">DHCP</span>
-                <span v-if="s.prune" class="badge drift" title="Mirror: also removes entries added by hand on the server">mirror</span>
+                <span class="badge global">{{ t('records') }}</span>
+                <span v-if="s.manage_upstreams" class="badge global">{{ t('DNS settings') }}</span>
+                <span v-if="s.manage_filtering" class="badge global">{{ t('filtering') }}</span>
+                <span v-if="s.manage_settings" class="badge global">{{ t('settings') }}</span>
+                <span v-if="s.manage_clients" class="badge global">{{ t('clients') }}</span>
+                <span v-if="s.manage_dhcp" class="badge global">{{ t('DHCP') }}</span>
+                <span v-if="s.prune" class="badge drift" :title="t('Mirror: also removes entries added by hand on the server')">{{ t('mirror') }}</span>
               </span>
             </td>
             <td class="muted">{{ fmt(s.last_synced) }}</td>
             <td class="row-actions">
-              <button class="btn btn-sm" @click="openUi(s)">Open UI</button>
+              <button class="btn btn-sm" @click="openUi(s)">{{ t('Open UI') }}</button>
               <ActionMenu>
-                <button class="menu-item" @click="openUi(s)">Open UI (embedded)</button>
-                <button class="menu-item" @click="openTab(s)">Open UI in new tab ↗</button>
-                <button class="menu-item" @click="test(s)">Test connection</button>
+                <button class="menu-item" @click="openUi(s)">{{ t('Open UI (embedded)') }}</button>
+                <button class="menu-item" @click="openTab(s)">{{ t('Open UI in new tab') }} ↗</button>
+                <button class="menu-item" @click="test(s)">{{ t('Test connection') }}</button>
                 <template v-if="auth.isEditor">
                   <button class="menu-item" :disabled="busy(s) || !s.enabled" @click="sync(s)">
-                    {{ busy(s) ? 'Syncing…' : 'Sync now' }}
+                    {{ busy(s) ? t('Syncing…') : t('Sync now') }}
                   </button>
                   <button v-if="s.unmanaged_rewrites?.length" class="menu-item" @click="openUnmanaged(s)">
-                    Review {{ s.unmanaged_rewrites.length }} unmanaged rewrite{{ s.unmanaged_rewrites.length === 1 ? '' : 's' }}
+                    {{ t('Review {n}', { n: tn('{n} unmanaged rewrite', '{n} unmanaged rewrites', s.unmanaged_rewrites.length) }) }}
                   </button>
                   <button class="menu-item" :disabled="!s.update_available || updatingId === s.id" @click="update(s)">
-                    {{ updatingId === s.id ? 'Updating…' : (s.update_available ? `Update to ${s.latest_version}` : 'No update available') }}
+                    {{ updatingId === s.id ? t('Updating…') : (s.update_available ? t('Update to {version}', { version: s.latest_version }) : t('No update available')) }}
                   </button>
-                  <button v-if="auth.isAdmin" class="menu-item" @click="openCreds(s)">Show credentials</button>
+                  <button v-if="auth.isAdmin" class="menu-item" @click="openCreds(s)">{{ t('Show credentials') }}</button>
                   <div class="menu-divider"></div>
-                  <button class="menu-item" @click="openImport(s)">Import records</button>
-                  <button class="menu-item" @click="openImportSettings(s)">Import DNS settings</button>
-                  <button class="menu-item" @click="openImportFiltering(s)">Import filtering</button>
+                  <button class="menu-item" @click="openImport(s)">{{ t('Import records') }}</button>
+                  <button class="menu-item" @click="openImportSettings(s)">{{ t('Import DNS settings') }}</button>
+                  <button class="menu-item" @click="openImportFiltering(s)">{{ t('Import filtering') }}</button>
                   <div class="menu-divider"></div>
-                  <button class="menu-item" @click="openEdit(s)">Edit</button>
-                  <button v-if="auth.isAdmin && s.agent_id != null" class="menu-item danger" @click="reinstall(s)">Reinstall AdGuard (wipe)</button>
-                  <button class="menu-item danger" @click="remove(s)">Delete</button>
+                  <button class="menu-item" @click="openEdit(s)">{{ t('Edit') }}</button>
+                  <button v-if="auth.isAdmin && s.agent_id != null" class="menu-item danger" @click="reinstall(s)">{{ t('Reinstall AdGuard (wipe)') }}</button>
+                  <button class="menu-item danger" @click="remove(s)">{{ t('Delete') }}</button>
                 </template>
               </ActionMenu>
             </td>
           </tr>
-          <tr v-if="!servers.length"><td colspan="10" class="empty">No servers yet. Add your AdGuard Home instances.</td></tr>
+          <tr v-if="!servers.length"><td colspan="10" class="empty">{{ t('No servers yet. Add your AdGuard Home instances.') }}</td></tr>
         </tbody>
       </table>
     </div>
   </div>
 
-  <Modal v-if="showModal" :title="editing ? 'Edit server' : 'Add server'" @close="showModal = false">
+  <Modal v-if="showModal" :title="editing ? t('Edit server') : t('Add server')" @close="showModal = false">
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <div class="form-row">
-      <label>Name</label>
+      <label>{{ t('Name') }}</label>
       <input v-model="form.name" placeholder="pi-hole-iot" />
     </div>
     <div v-if="form.agent_id" class="alert alert-success" style="margin-bottom:14px">
-      Managed by the agent on <strong>{{ hostName(editing) }}</strong>. The URL and username are owned by
-      AdGuard Admin and reach the box over mutual TLS; what you change below is pushed to the host as soon as you save.
+      {{ t('Managed by the agent on') }} <strong>{{ hostName(editing) }}</strong>. {{ t('The URL and username are owned by AdGuard Admin and reach the box over mutual TLS; what you change below is pushed to the host as soon as you save.') }}
     </div>
     <div class="form-row">
-      <label>URL</label>
+      <label>{{ t('URL') }}</label>
       <input v-model="form.url" placeholder="http://10.0.0.2:3000" :disabled="!!form.agent_id" />
     </div>
     <div class="form-grid">
       <div class="form-row">
-        <label>AdGuard username</label>
+        <label>{{ t('AdGuard username') }}</label>
         <input v-model="form.username" autocomplete="off" :disabled="!!form.agent_id" />
       </div>
       <div class="form-row">
-        <label>{{ form.agent_id ? 'New AdGuard password' : 'AdGuard password' }}</label>
-        <input v-model="form.password" type="password" autocomplete="new-password" :placeholder="editing ? 'unchanged' : ''" />
+        <label>{{ form.agent_id ? t('New AdGuard password') : t('AdGuard password') }}</label>
+        <input v-model="form.password" type="password" autocomplete="new-password" :placeholder="editing ? t('unchanged') : ''" />
       </div>
     </div>
     <div v-if="form.agent_id && form.password" class="form-grid">
       <div class="form-row">
-        <label>Repeat new password</label>
+        <label>{{ t('Repeat new password') }}</label>
         <input v-model="form.password2" type="password" autocomplete="new-password" />
       </div>
       <div class="form-row">
         <div class="hint" style="margin-top:26px">
-          The agent sets it on the host and restarts AdGuard there, so DNS on this server drops for a few seconds.
-          This app keeps using the old password until the host confirms, so a failed change cannot lock it out.
+          {{ t('The agent sets it on the host and restarts AdGuard there, so DNS on this server drops for a few seconds. This app keeps using the old password until the host confirms, so a failed change cannot lock it out.') }}
         </div>
       </div>
     </div>
     <div v-else-if="form.agent_id && editing?.password_change_pending" class="hint" style="margin-bottom:10px">
-      A password change is waiting for the host to apply it.
+      {{ t('A password change is waiting for the host to apply it.') }}
     </div>
     <template v-if="form.agent_id">
       <div class="form-grid">
         <div class="form-row">
-          <label>DNS port</label>
+          <label>{{ t('DNS port') }}</label>
           <input v-model.number="form.dns_port" type="number" min="1" max="65535" />
-          <div class="hint">Ignored while a balancer on the same host owns port 53 (AdGuard then listens on loopback :5335).</div>
+          <div class="hint">{{ t('Ignored while a balancer on the same host owns port 53 (AdGuard then listens on loopback :5335).') }}</div>
         </div>
         <div class="form-row">
-          <label>Web UI</label>
+          <label>{{ t('Web UI') }}</label>
           <label class="checkbox-row" style="font-weight:400;margin-top:8px">
-            <input type="checkbox" v-model="form.expose_web_ui" /> Expose AdGuard's web UI on the LAN
+            <input type="checkbox" v-model="form.expose_web_ui" /> {{ t("Expose AdGuard's web UI on the LAN") }}
           </label>
-          <div class="hint">Off keeps it on loopback; you still reach it through <strong>Open UI</strong> here.</div>
+          <div class="hint">{{ t('Off keeps it on loopback; you still reach it through') }} <strong>{{ t('Open UI') }}</strong> {{ t('here.') }}</div>
         </div>
       </div>
       <div class="form-row">
-        <label>Web UI port</label>
+        <label>{{ t('Web UI port') }}</label>
         <input v-model.number="form.web_port" type="number" min="1" max="65535" />
-        <div class="hint">3000 is AdGuard's default; use 80 to browse to <span class="mono">http://host/</span>. The port must be free on the host. Changing it restarts AdGuard there.</div>
+        <div class="hint">{{ t("3000 is AdGuard's default; use 80 to browse to") }} <span class="mono">http://host/</span>. {{ t('The port must be free on the host. Changing it restarts AdGuard there.') }}</div>
       </div>
       <div class="form-row">
-        <label>IPv6 address (optional)</label>
-        <input v-model="form.address6" placeholder="detected from the host" spellcheck="false" />
+        <label>{{ t('IPv6 address (optional)') }}</label>
+        <input v-model="form.address6" :placeholder="t('detected from the host')" spellcheck="false" />
         <div class="hint">
-          Used by an IPVS balancer when the zone has an IPv6 VIP. Leave empty to use the address the agent reports on the VIP's network;
-          set it when the host has several IPv6 addresses and the wrong one is picked. Must be stable (not a privacy address).
+          {{ t("Used by an IPVS balancer when the zone has an IPv6 VIP. Leave empty to use the address the agent reports on the VIP's network; set it when the host has several IPv6 addresses and the wrong one is picked. Must be stable (not a privacy address).") }}
         </div>
       </div>
     </template>
     <div class="form-row">
-      <label>Zone</label>
+      <label>{{ t('Zone') }}</label>
       <select v-model="form.zone_id">
-        <option :value="null">— Unzoned (global records only) —</option>
+        <option :value="null">— {{ t('Unzoned (global records only)') }} —</option>
         <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}</option>
       </select>
     </div>
     <fieldset class="form-section">
-      <legend>Sync</legend>
+      <legend>{{ t('Sync') }}</legend>
       <div class="form-row checkbox-row" style="margin-bottom:4px">
         <input type="checkbox" id="enabled" v-model="form.enabled" />
-        <label for="enabled" style="margin:0">Keep this server in sync</label>
+        <label for="enabled" style="margin:0">{{ t('Keep this server in sync') }}</label>
       </div>
-      <div class="hint" style="margin-bottom:12px">Off: AdGuard Admin leaves the server alone entirely.</div>
+      <div class="hint" style="margin-bottom:12px">{{ t('Off: AdGuard Admin leaves the server alone entirely.') }}</div>
       <template v-if="form.enabled">
-        <label>What AdGuard Admin manages here</label>
+        <label>{{ t('What AdGuard Admin manages here') }}</label>
         <div class="form-row checkbox-row" style="margin:6px 0 4px">
           <input type="checkbox" id="manage-records" checked disabled />
-          <label for="manage-records" style="margin:0">DNS records (rewrites): always</label>
+          <label for="manage-records" style="margin:0">{{ t('DNS records (rewrites): always') }}</label>
         </div>
         <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-up" v-model="form.manage_upstreams" />
-          <label for="manage-up" style="margin:0">DNS settings (upstreams &amp; forward zones)</label>
+          <label for="manage-up" style="margin:0">{{ t('DNS settings (upstreams & forward zones)') }}</label>
         </div>
         <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-filtering" v-model="form.manage_filtering" />
-          <label for="manage-filtering" style="margin:0">Filtering (blocklists, allowlists &amp; blocked services)</label>
+          <label for="manage-filtering" style="margin:0">{{ t('Filtering (blocklists, allowlists & blocked services)') }}</label>
         </div>
         <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-settings" v-model="form.manage_settings" />
-          <label for="manage-settings" style="margin:0">Server settings (safety services, query log, DNS config, access &amp; custom rules, theme)</label>
+          <label for="manage-settings" style="margin:0">{{ t('Server settings (safety services, query log, DNS config, access & custom rules, theme)') }}</label>
         </div>
         <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-clients" v-model="form.manage_clients" />
-          <label for="manage-clients" style="margin:0">Clients (persistent clients)</label>
+          <label for="manage-clients" style="margin:0">{{ t('Clients (persistent clients)') }}</label>
         </div>
         <div class="form-row checkbox-row" style="margin-bottom:4px">
           <input type="checkbox" id="manage-dhcp" v-model="form.manage_dhcp" />
-          <label for="manage-dhcp" style="margin:0">DHCP server (config &amp; static leases)</label>
+          <label for="manage-dhcp" style="margin:0">{{ t('DHCP server (config & static leases)') }}</label>
         </div>
         <div class="hint" style="margin-bottom:12px">
-          Only what you set on the <router-link to="/settings">Settings</router-link> and
-          <router-link to="/clients">Clients</router-link> pages is enforced. A DHCP server belongs to one network, so only switch it on where that is wanted.
+          {{ t('Only what you set on the') }} <router-link to="/settings">{{ t('Settings') }}</router-link> {{ t('and') }}
+          <router-link to="/clients">{{ t('Clients') }}</router-link> {{ t('pages is enforced. A DHCP server belongs to one network, so only switch it on where that is wanted.') }}
         </div>
-        <label>When something is removed in AdGuard Admin</label>
+        <label>{{ t('When something is removed in AdGuard Admin') }}</label>
         <label class="radio-row" style="margin-top:6px">
           <input type="radio" name="prune" :value="false" v-model="form.prune" />
-          <span>Remove only what AdGuard Admin added <span class="muted">(recommended)</span>
-            <span class="hint" style="display:block">Entries created by hand on the server are left alone.</span></span>
+          <span>{{ t('Remove only what AdGuard Admin added') }} <span class="muted">({{ t('recommended') }})</span>
+            <span class="hint" style="display:block">{{ t('Entries created by hand on the server are left alone.') }}</span></span>
         </label>
         <label class="radio-row">
           <input type="radio" name="prune" :value="true" v-model="form.prune" />
-          <span>Mirror exactly
-            <span class="hint" style="display:block">Also removes rewrites, lists and blocked services added by hand on the server.</span></span>
+          <span>{{ t('Mirror exactly') }}
+            <span class="hint" style="display:block">{{ t('Also removes rewrites, lists and blocked services added by hand on the server.') }}</span></span>
         </label>
       </template>
       <div class="hint" style="margin-bottom:10px">
-        Saving anything here pushes it to the server within
-        {{ syncSettings.push_delay_seconds ?? 1 }}s. Every {{ syncSettings.interval_seconds ?? 60 }}s a drift
-        check also repairs edits made directly on the server.
+        {{ t('Saving anything here pushes it to the server within {a}s. Every {b}s a drift check also repairs edits made directly on the server.', { a: syncSettings.push_delay_seconds ?? 1, b: syncSettings.interval_seconds ?? 60 }) }}
       </div>
     </fieldset>
     <div class="form-row checkbox-row">
       <input type="checkbox" id="auto-update" v-model="form.auto_update" />
-      <label for="auto-update" style="margin:0">Keep AdGuard Home up to date automatically</label>
+      <label for="auto-update" style="margin:0">{{ t('Keep AdGuard Home up to date automatically') }}</label>
     </div>
     <div class="form-row">
-      <label>How AdGuard Home is installed here</label>
+      <label>{{ t('How AdGuard Home is installed here') }}</label>
       <select v-model="form.install_method">
-        <option :value="null">— Unknown —</option>
-        <option value="docker">Docker container</option>
-        <option value="bare_metal">Bare-metal (native install)</option>
+        <option :value="null">— {{ t('Unknown') }} —</option>
+        <option value="docker">{{ t('Docker container') }}</option>
+        <option value="bare_metal">{{ t('Bare-metal (native install)') }}</option>
       </select>
       <div class="hint">
-        Decides who performs the upgrade. A bare-metal server is upgraded by this app over
-        AdGuard's control API; a container is upgraded by the on-box updater, because a
-        container can't replace its own image. See <router-link to="/updates">Updates</router-link>.
+        {{ t("Decides who performs the upgrade. A bare-metal server is upgraded by this app over AdGuard's control API; a container is upgraded by the on-box updater, because a container can't replace its own image. See") }} <router-link to="/updates">{{ t('Updates') }}</router-link>.
       </div>
     </div>
     <template v-if="!editing">
       <div class="form-row checkbox-row" style="margin-top:14px">
         <input type="checkbox" id="import-on-add" v-model="form.import_records" />
-        <label for="import-on-add" style="margin:0">Import this server's existing DNS records on add</label>
+        <label for="import-on-add" style="margin:0">{{ t("Import this server's existing DNS records on add") }}</label>
       </div>
       <div class="form-row" v-if="form.import_records">
-        <label>Import records as</label>
+        <label>{{ t('Import records as') }}</label>
         <select v-model="form.import_scope">
-          <option value="global">Global records (apply to all servers)</option>
-          <option value="zone" :disabled="!form.zone_id">Records scoped to this server's zone</option>
+          <option value="global">{{ t('Global records (apply to all servers)') }}</option>
+          <option value="zone" :disabled="!form.zone_id">{{ t("Records scoped to this server's zone") }}</option>
         </select>
       </div>
       <div class="form-row checkbox-row">
         <input type="checkbox" id="import-settings-on-add" v-model="form.import_settings" />
-        <label for="import-settings-on-add" style="margin:0">Import this server's existing DNS settings on add</label>
+        <label for="import-settings-on-add" style="margin:0">{{ t("Import this server's existing DNS settings on add") }}</label>
       </div>
       <div class="form-row" v-if="form.import_settings">
-        <label>Import settings as</label>
+        <label>{{ t('Import settings as') }}</label>
         <select v-model="form.import_settings_scope">
-          <option value="global">Global (apply to all servers)</option>
-          <option value="zone" :disabled="!form.zone_id">Scoped to this server's zone</option>
-          <option value="server">Scoped to this server only</option>
+          <option value="global">{{ t('Global (apply to all servers)') }}</option>
+          <option value="zone" :disabled="!form.zone_id">{{ t("Scoped to this server's zone") }}</option>
+          <option value="server">{{ t('Scoped to this server only') }}</option>
         </select>
-        <div class="hint">Reads upstreams &amp; forward zones into the admin app. Duplicates are skipped.</div>
+        <div class="hint">{{ t('Reads upstreams & forward zones into the admin app. Duplicates are skipped.') }}</div>
       </div>
       <div class="form-row checkbox-row">
         <input type="checkbox" id="import-filtering-on-add" v-model="form.import_filtering" />
-        <label for="import-filtering-on-add" style="margin:0">Import this server's existing filtering on add</label>
+        <label for="import-filtering-on-add" style="margin:0">{{ t("Import this server's existing filtering on add") }}</label>
       </div>
       <div class="form-row" v-if="form.import_filtering">
-        <label>Import filtering as</label>
+        <label>{{ t('Import filtering as') }}</label>
         <select v-model="form.import_filtering_scope">
-          <option value="global">Global (apply to all servers)</option>
-          <option value="zone" :disabled="!form.zone_id">Scoped to this server's zone</option>
-          <option value="server">Scoped to this server only</option>
+          <option value="global">{{ t('Global (apply to all servers)') }}</option>
+          <option value="zone" :disabled="!form.zone_id">{{ t("Scoped to this server's zone") }}</option>
+          <option value="server">{{ t('Scoped to this server only') }}</option>
         </select>
-        <div class="hint">Reads blocklists, allowlists &amp; blocked services into the admin app. Duplicates are skipped.</div>
+        <div class="hint">{{ t('Reads blocklists, allowlists & blocked services into the admin app. Duplicates are skipped.') }}</div>
       </div>
     </template>
     <template #footer>
-      <button class="btn" @click="showModal = false">Cancel</button>
-      <button class="btn btn-primary" @click="save">Save</button>
+      <button class="btn" @click="showModal = false">{{ t('Cancel') }}</button>
+      <button class="btn btn-primary" @click="save">{{ t('Save') }}</button>
     </template>
   </Modal>
 
-  <Modal v-if="importTarget" size="lg" :title="`Import records from ${importTarget.name}`" @close="importTarget = null">
-    <p class="muted" style="margin-top:0">Reads the server's current DNS rewrites into the admin app as records. Existing records (same domain, answer &amp; scope) are skipped.</p>
+  <Modal v-if="importTarget" size="lg" :title="t('Import records from {name}', { name: importTarget.name })" @close="importTarget = null">
+    <p class="muted" style="margin-top:0">{{ t("Reads the server's current DNS rewrites into the admin app as records. Existing records (same domain, answer & scope) are skipped.") }}</p>
     <div class="form-row">
-      <label>Import as</label>
+      <label>{{ t('Import as') }}</label>
       <select v-model="importScope">
-        <option value="global">Global records (apply to all servers)</option>
-        <option value="zone" :disabled="!importTarget.zone_id">Records scoped to this server's zone</option>
+        <option value="global">{{ t('Global records (apply to all servers)') }}</option>
+        <option value="zone" :disabled="!importTarget.zone_id">{{ t("Records scoped to this server's zone") }}</option>
       </select>
-      <div v-if="!importTarget.zone_id" class="hint">This server isn't in a zone, so only global import is available.</div>
+      <div v-if="!importTarget.zone_id" class="hint">{{ t("This server isn't in a zone, so only global import is available.") }}</div>
     </div>
     <template #footer>
-      <button class="btn" @click="importTarget = null">Cancel</button>
+      <button class="btn" @click="importTarget = null">{{ t('Cancel') }}</button>
       <button class="btn btn-primary" :disabled="importing" @click="runImport">
-        <span v-if="importing" class="spinner"></span><span>Import</span>
+        <span v-if="importing" class="spinner"></span><span>{{ t('Import') }}</span>
       </button>
     </template>
   </Modal>
 
-  <Modal v-if="unmanagedTarget" size="lg" :title="`Unmanaged rewrites on ${unmanagedTarget.name}`" @close="unmanagedTarget = null">
+  <Modal v-if="unmanagedTarget" size="lg" :title="t('Unmanaged rewrites on {name}', { name: unmanagedTarget.name })" @close="unmanagedTarget = null">
     <p class="muted" style="margin-top:0">
-      These rewrites are on the server but are not defined in AdGuard Admin, and AdGuard Admin did not create
-      them: they were made by hand on the server, or were left over from before AdGuard Admin tracked what it added.
-      They are kept because this server is not set to mirror. To keep one, add it as a record, or import the server's records.
+      {{ t("These rewrites are on the server but are not defined in AdGuard Admin, and AdGuard Admin did not create them: they were made by hand on the server, or were left over from before AdGuard Admin tracked what it added. They are kept because this server is not set to mirror. To keep one, add it as a record, or import the server's records.") }}
     </p>
     <pre class="log-box">{{ unmanagedTarget.unmanaged_rewrites.join('\n') }}</pre>
     <template #footer>
-      <button class="btn" @click="unmanagedTarget = null">Close</button>
+      <button class="btn" @click="unmanagedTarget = null">{{ t('Close') }}</button>
       <button v-if="auth.isEditor" class="btn btn-danger" :disabled="cleaning" @click="removeUnmanaged">
-        <span v-if="cleaning" class="spinner"></span><span>Remove from server</span>
+        <span v-if="cleaning" class="spinner"></span><span>{{ t('Remove from server') }}</span>
       </button>
     </template>
   </Modal>
@@ -719,8 +710,8 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
         <strong>{{ uiTarget.name }}</strong>
         <span class="muted mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ uiTarget.url }}</span>
         <div class="flex" style="gap:8px;margin-left:auto">
-          <a class="btn btn-sm" :href="uiTarget.url" target="_blank" rel="noopener">Open in new tab ↗</a>
-          <button class="btn btn-sm" @click="uiTarget = null">Close</button>
+          <a class="btn btn-sm" :href="uiTarget.url" target="_blank" rel="noopener">{{ t('Open in new tab') }} ↗</a>
+          <button class="btn btn-sm" @click="uiTarget = null">{{ t('Close') }}</button>
         </div>
       </div>
       <div v-if="uiError" class="alert alert-error" style="margin:12px">{{ uiError }}</div>
@@ -732,78 +723,77 @@ onBeforeUnmount(() => unsubscribe && unsubscribe())
         class="ui-frame"
         title="AdGuard Home"
       ></iframe>
-      <div v-else class="ui-frame" style="display:grid;place-items:center"><span class="muted">Starting session…</span></div>
+      <div v-else class="ui-frame" style="display:grid;place-items:center"><span class="muted">{{ t('Starting session…') }}</span></div>
       <div class="ui-frame-note muted">
-        Proxied through AdGuard Admin with auto-login. If the panel stays blank, this instance’s UI
-        couldn’t be embedded — use <strong>Open in new tab</strong>.
+        {{ t('Proxied through AdGuard Admin with auto-login. If the panel stays blank, this instance’s UI couldn’t be embedded — use') }} <strong>{{ t('Open in new tab') }}</strong>.
       </div>
     </div>
   </div>
 
-  <Modal v-if="credsTarget" :title="`Credentials — ${credsTarget.name}`" @close="credsTarget = null">
-    <p class="muted" style="margin-top:0">AdGuard Home login the admin app uses for this server. Open its UI at
+  <Modal v-if="credsTarget" :title="t('Credentials — {name}', { name: credsTarget.name })" @close="credsTarget = null">
+    <p class="muted" style="margin-top:0">{{ t('AdGuard Home login the admin app uses for this server. Open its UI at') }}
       <a :href="creds?.url" target="_blank" rel="noopener">{{ creds?.url }}</a>.</p>
     <template v-if="creds">
       <div class="form-row">
-        <label>Username</label>
+        <label>{{ t('Username') }}</label>
         <div class="flex gap-between">
-          <span class="mono">{{ creds.username || '— none set —' }}</span>
+          <span class="mono">{{ creds.username || t('— none set —') }}</span>
           <button v-if="creds.username" class="btn btn-sm" @click="copyCred(creds.username, 'user')">
-            {{ credsCopied === 'user' ? 'Copied!' : 'Copy' }}
+            {{ credsCopied === 'user' ? t('Copied!') : t('Copy') }}
           </button>
         </div>
       </div>
       <div class="form-row">
-        <label>Password</label>
+        <label>{{ t('Password') }}</label>
         <div v-if="creds.has_password" class="flex gap-between">
           <span class="mono">{{ credsReveal ? creds.password : '••••••••••••' }}</span>
           <div class="flex" style="gap:6px">
-            <button class="btn btn-sm" @click="credsReveal = !credsReveal">{{ credsReveal ? 'Hide' : 'Reveal' }}</button>
-            <button class="btn btn-sm" @click="copyCred(creds.password, 'pass')">{{ credsCopied === 'pass' ? 'Copied!' : 'Copy' }}</button>
+            <button class="btn btn-sm" @click="credsReveal = !credsReveal">{{ credsReveal ? t('Hide') : t('Reveal') }}</button>
+            <button class="btn btn-sm" @click="copyCred(creds.password, 'pass')">{{ credsCopied === 'pass' ? t('Copied!') : t('Copy') }}</button>
           </div>
         </div>
-        <span v-else class="muted">No password stored for this server.</span>
+        <span v-else class="muted">{{ t('No password stored for this server.') }}</span>
       </div>
     </template>
     <div v-else-if="credsError" class="alert alert-error">{{ credsError }}</div>
-    <div v-else class="muted">Loading…</div>
+    <div v-else class="muted">{{ t('Loading…') }}</div>
     <template #footer>
-      <button class="btn btn-primary" @click="credsTarget = null">Close</button>
+      <button class="btn btn-primary" @click="credsTarget = null">{{ t('Close') }}</button>
     </template>
   </Modal>
 
-  <Modal v-if="settingsTarget" :title="`Import DNS settings from ${settingsTarget.name}`" @close="settingsTarget = null">
-    <p class="muted" style="margin-top:0">Reads the server's upstream DNS config — general upstreams and per-domain forward zones — into the admin app. Existing entries (same scope &amp; target) are skipped.</p>
+  <Modal v-if="settingsTarget" :title="t('Import DNS settings from {name}', { name: settingsTarget.name })" @close="settingsTarget = null">
+    <p class="muted" style="margin-top:0">{{ t("Reads the server's upstream DNS config — general upstreams and per-domain forward zones — into the admin app. Existing entries (same scope & target) are skipped.") }}</p>
     <div class="form-row">
-      <label>Import as</label>
+      <label>{{ t('Import as') }}</label>
       <select v-model="settingsScope">
-        <option value="global">Global (apply to all servers)</option>
-        <option value="zone" :disabled="!settingsTarget.zone_id">Scoped to this server's zone</option>
-        <option value="server">Scoped to this server only</option>
+        <option value="global">{{ t('Global (apply to all servers)') }}</option>
+        <option value="zone" :disabled="!settingsTarget.zone_id">{{ t("Scoped to this server's zone") }}</option>
+        <option value="server">{{ t('Scoped to this server only') }}</option>
       </select>
     </div>
     <template #footer>
-      <button class="btn" @click="settingsTarget = null">Cancel</button>
+      <button class="btn" @click="settingsTarget = null">{{ t('Cancel') }}</button>
       <button class="btn btn-primary" :disabled="importing" @click="runImportSettings">
-        <span v-if="importing" class="spinner"></span><span>Import</span>
+        <span v-if="importing" class="spinner"></span><span>{{ t('Import') }}</span>
       </button>
     </template>
   </Modal>
 
-  <Modal v-if="filteringTarget" :title="`Import filtering from ${filteringTarget.name}`" @close="filteringTarget = null">
-    <p class="muted" style="margin-top:0">Reads the server's blocklists, allowlists and blocked services into the admin app. Existing entries (same scope &amp; target) are skipped.</p>
+  <Modal v-if="filteringTarget" :title="t('Import filtering from {name}', { name: filteringTarget.name })" @close="filteringTarget = null">
+    <p class="muted" style="margin-top:0">{{ t("Reads the server's blocklists, allowlists and blocked services into the admin app. Existing entries (same scope & target) are skipped.") }}</p>
     <div class="form-row">
-      <label>Import as</label>
+      <label>{{ t('Import as') }}</label>
       <select v-model="filteringScope">
-        <option value="global">Global (apply to all servers)</option>
-        <option value="zone" :disabled="!filteringTarget.zone_id">Scoped to this server's zone</option>
-        <option value="server">Scoped to this server only</option>
+        <option value="global">{{ t('Global (apply to all servers)') }}</option>
+        <option value="zone" :disabled="!filteringTarget.zone_id">{{ t("Scoped to this server's zone") }}</option>
+        <option value="server">{{ t('Scoped to this server only') }}</option>
       </select>
     </div>
     <template #footer>
-      <button class="btn" @click="filteringTarget = null">Cancel</button>
+      <button class="btn" @click="filteringTarget = null">{{ t('Cancel') }}</button>
       <button class="btn btn-primary" :disabled="importing" @click="runImportFiltering">
-        <span v-if="importing" class="spinner"></span><span>Import</span>
+        <span v-if="importing" class="spinner"></span><span>{{ t('Import') }}</span>
       </button>
     </template>
   </Modal>
