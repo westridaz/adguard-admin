@@ -895,14 +895,17 @@ async def _run_lb_plan(plan: LbPlan) -> LbOutcome:
     return outcome
 
 
-def live_backends(dnsdist_state: dict | None, keepalived_state: dict | None) -> list[dict]:
+def live_backends(dnsdist_state: dict | None, keepalived_state: dict | None, mode: LbMode | None = None) -> list[dict]:
     """The per-backend live rows, normalised to one shape for both modes.
 
     dnsdist rows are passed through. IPVS rows map packets-in/s to `qps` and
     packets-in to `queries` so the Servers page and the share bar work the
     same way; the connection counters ride along.
+
+    `mode` says which snapshot is current. A balancer switched between modes
+    keeps the other mode's last snapshot, which must not be read as live.
     """
-    if dnsdist_state and dnsdist_state.get("backends"):
+    if mode != LbMode.ipvs and dnsdist_state and dnsdist_state.get("backends"):
         return list(dnsdist_state.get("backends") or [])
     ipvs = ((keepalived_state or {}).get("ipvs") or {})
     rows = []
@@ -937,7 +940,7 @@ def _record_lb(outcome: LbOutcome) -> None:
             lb.last_synced = _now()
         session.add(lb)
 
-        live = {b.get("name"): b for b in live_backends(outcome.state, outcome.keepalived_state) if isinstance(b, dict)}
+        live = {b.get("name"): b for b in live_backends(outcome.state, outcome.keepalived_state, lb.mode) if isinstance(b, dict)}
         for target in outcome.backends:
             server = session.get(Server, target.server_id)
             if server is None:

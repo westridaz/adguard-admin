@@ -375,6 +375,27 @@ def test_ipvs_read_merges_keepalived_backends(client, viewer_headers, session, z
     assert row["state"] is None
 
 
+def test_switched_to_ipvs_ignores_the_old_dnsdist_snapshot(client, viewer_headers, session, zone):
+    """A balancer that ran dnsdist keeps that last snapshot; ipvs mode must not read it."""
+    zone.vip = "10.0.0.53/24"
+    session.add(zone)
+    session.commit()
+    agent = make_agent(session, zone=zone)
+    sa = make_server(session, "dns-a", zone, agent)
+    sb = make_server(session, "dns-b", zone, make_agent(session, zone=zone))
+    lb = make_lb(session, "lb", zone, agent, mode="ipvs")
+    # what the dnsdist days left behind: one backend down, names from that time
+    lb.state = {"backends": [{"name": f"dns-a-{sa.id}", "state": "up"}, {"name": f"dns-b-{sb.id}", "state": "down"}]}
+    lb.keepalived_state = {"state": "ready", "vip_owner": True, "ipvs": {"present": True, "backends": [
+        {"name": f"dns-a-{sa.id}", "address": "10.0.0.11", "port": 53, "state": "up", "drained": False},
+        {"name": f"dns-b-{sb.id}", "address": "10.0.0.12", "port": 53, "state": "up", "drained": False},
+    ]}}
+    session.add(lb)
+    session.commit()
+    row = client.get(f"/api/load-balancers/{lb.id}", headers=viewer_headers).json()
+    assert [b["live"]["state"] for b in row["backends"]] == ["up", "up"]
+
+
 def test_provision_token_with_ipvs_mode(client, editor_headers, session, zone):
     body = {"name": "edge", "zone_id": zone.id, "roles": ["adguard", "dnsdist"], "lb_mode": "ipvs"}
     assert client.post("/api/provision/tokens", json=body, headers=editor_headers).status_code == 400

@@ -55,7 +55,7 @@ def _num(value):
 def to_read(session, lb: LoadBalancer) -> LoadBalancerRead:
     live = {
         b.get("name"): b
-        for b in live_backends(lb.state, lb.keepalived_state)
+        for b in live_backends(lb.state, lb.keepalived_state, lb.mode)
         if isinstance(b, dict)
     }
     backends = []
