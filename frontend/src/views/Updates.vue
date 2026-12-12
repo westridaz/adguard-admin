@@ -4,6 +4,7 @@ import { ref, computed, onMounted } from 'vue'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import ZoneBadge from '../components/ZoneBadge.vue'
+import { t, tn, localeTag } from '../i18n'
 
 const auth = useAuth()
 const data = ref(null)
@@ -36,7 +37,7 @@ const delegated = computed(() =>
   servers.value.filter((s) => !agentManaged(s) && (s.install_method === 'docker' || s.update_state === 'delegated'))
 )
 
-const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || 'Unzoned'
+const zoneName = (id) => zones.value.find((z) => z.id === id)?.name || t('Unzoned')
 
 async function load() {
   const [u, z, sv] = await Promise.allSettled([api.get('/updates'), api.get('/zones'), api.get('/servers')])
@@ -53,26 +54,26 @@ async function checkAll() {
     const { data: rows } = await api.post('/updates/check')
     const n = rows.filter((r) => r.update_available).length
     msg.value = n
-      ? `${n} of ${rows.length} server(s) have an update available.`
-      : `All ${rows.length} server(s) are up to date.`
+      ? t('{n} of {total} server(s) have an update available.', { n, total: rows.length })
+      : t('All {total} server(s) are up to date.', { total: rows.length })
     await load()
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Version check failed'
+    error.value = e.response?.data?.detail || t('Version check failed')
   } finally {
     busy.value = ''
   }
 }
 
 async function runAll() {
-  if (!confirm('Update every eligible server now? Each one restarts AdGuard Home, briefly interrupting DNS.')) return
+  if (!confirm(t('Update every eligible server now? Each one restarts AdGuard Home, briefly interrupting DNS.'))) return
   busy.value = 'run'
   error.value = ''
   try {
     const { data: outcomes } = await api.post('/updates/run', null, { params: { force: true } })
-    msg.value = outcomes.length ? summarise(outcomes) : 'Nothing to update.'
+    msg.value = outcomes.length ? summarise(outcomes) : t('Nothing to update.')
     await load()
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Update run failed'
+    error.value = e.response?.data?.detail || t('Update run failed')
   } finally {
     busy.value = ''
   }
@@ -80,9 +81,9 @@ async function runAll() {
 
 async function runOne(s) {
   const what = agentDocker(s) && !s.latest_version
-    ? `Pull the latest AdGuard Home image on ${s.name} and recreate the container?`
-    : `Update ${s.name} to ${s.latest_version} now?`
-  if (!confirm(`${what} AdGuard Home restarts, briefly interrupting DNS on this server.`)) return
+    ? t('Pull the latest AdGuard Home image on {name} and recreate the container?', { name: s.name })
+    : t('Update {name} to {version} now?', { name: s.name, version: s.latest_version })
+  if (!confirm(`${what} ${t('AdGuard Home restarts, briefly interrupting DNS on this server.')}`)) return
   busy.value = s.id
   error.value = ''
   try {
@@ -90,7 +91,7 @@ async function runOne(s) {
     msg.value = `${outcome.server_name}: ${outcome.message}`
     await load()
   } catch (e) {
-    error.value = e.response?.data?.detail || 'Update failed'
+    error.value = e.response?.data?.detail || t('Update failed')
   } finally {
     busy.value = ''
   }
@@ -99,10 +100,10 @@ async function runOne(s) {
 function summarise(outcomes) {
   const by = (state) => outcomes.filter((o) => o.state === state).length
   const parts = []
-  if (by('succeeded')) parts.push(`${by('succeeded')} updated`)
-  if (by('delegated')) parts.push(`${by('delegated')} left to their on-box updater`)
-  if (by('failed')) parts.push(`${by('failed')} failed`)
-  if (by('idle')) parts.push(`${by('idle')} already current`)
+  if (by('succeeded')) parts.push(t('{n} updated', { n: by('succeeded') }))
+  if (by('delegated')) parts.push(t('{n} left to their on-box updater', { n: by('delegated') }))
+  if (by('failed')) parts.push(t('{n} failed', { n: by('failed') }))
+  if (by('idle')) parts.push(t('{n} already current', { n: by('idle') }))
   return parts.join(', ') + '.'
 }
 
@@ -120,27 +121,27 @@ async function copyCommand() {
 }
 
 function stateBadge(s) {
-  if (s.update_state === 'succeeded') return { cls: 'synced', text: 'updated' }
-  if (s.update_state === 'failed') return { cls: 'error', text: 'failed' }
-  if (s.update_state === 'delegated') return agentManaged(s) ? { cls: 'global', text: 'via agent' } : { cls: 'global', text: 'on-box updater' }
-  if (s.update_state === 'running') return { cls: 'drift', text: 'updating…' }
+  if (s.update_state === 'succeeded') return { cls: 'synced', text: t('updated') }
+  if (s.update_state === 'failed') return { cls: 'error', text: t('failed') }
+  if (s.update_state === 'delegated') return agentManaged(s) ? { cls: 'global', text: t('via agent') } : { cls: 'global', text: t('on-box updater') }
+  if (s.update_state === 'running') return { cls: 'drift', text: t('updating…') }
   return null
 }
 
-function fmt(d) { return d ? new Date(d).toLocaleString() : '—' }
+function fmt(d) { return d ? new Date(d).toLocaleString(localeTag()) : '—' }
 
 onMounted(load)
 </script>
 
 <template>
   <div class="topbar">
-    <h1>Updates</h1>
+    <h1>{{ t('Updates') }}</h1>
     <div class="flex" style="gap:8px">
       <button v-if="auth.isEditor" class="btn" :disabled="busy === 'check'" @click="checkAll">
-        <span v-if="busy === 'check'" class="spinner"></span><span>Check for updates</span>
+        <span v-if="busy === 'check'" class="spinner"></span><span>{{ t('Check for updates') }}</span>
       </button>
       <button v-if="auth.isEditor" class="btn btn-primary" :disabled="busy === 'run' || !outdated.length" @click="runAll">
-        <span v-if="busy === 'run'" class="spinner"></span><span>Update all eligible</span>
+        <span v-if="busy === 'run'" class="spinner"></span><span>{{ t('Update all eligible') }}</span>
       </button>
     </div>
   </div>
@@ -150,101 +151,96 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" @click="error = ''">{{ error }}</div>
 
     <div class="stats-grid">
-      <div class="stat"><div class="value">{{ servers.length }}</div><div class="label">Servers</div></div>
+      <div class="stat"><div class="value">{{ servers.length }}</div><div class="label">{{ t('Servers') }}</div></div>
       <div class="stat">
         <div class="value" :class="outdated.length ? 'red' : 'green'">{{ outdated.length }}</div>
-        <div class="label">Updates available</div>
+        <div class="label">{{ t('Updates available') }}</div>
       </div>
-      <div class="stat"><div class="value">{{ managed.length }}</div><div class="label">Auto-update on</div></div>
+      <div class="stat"><div class="value">{{ managed.length }}</div><div class="label">{{ t('Auto-update on') }}</div></div>
       <div class="stat">
         <div class="value" :class="failed.length ? 'red' : ''">{{ failed.length }}</div>
-        <div class="label">Failed attempts</div>
+        <div class="label">{{ t('Failed attempts') }}</div>
       </div>
       <div class="stat">
         <div class="value" :class="checksOff.length ? 'red' : ''">{{ checksOff.length }}</div>
-        <div class="label">Update checks off</div>
-        <div class="hint">excluding Docker</div>
+        <div class="label">{{ t('Update checks off') }}</div>
+        <div class="hint">{{ t('excluding Docker') }}</div>
       </div>
     </div>
 
     <div v-if="checksOff.length" class="alert alert-error">
-      {{ checksOff.length }} server(s) have AdGuard's own update check switched off, so they will
-      never report a new release: {{ checksOff.map((s) => s.name).join(', ') }}. Turn on
-      <strong>Automatically check for updates</strong> in each one's AdGuard Home settings
-      (Settings → General settings), or remove <span class="mono">--no-check-update</span> from
-      how it is started. Docker servers are excluded — see below.
+      {{ t("{n} server(s) have AdGuard's own update check switched off, so they will never report a new release:", { n: checksOff.length }) }} {{ checksOff.map((s) => s.name).join(', ') }}. {{ t('Turn on') }}
+      <strong>{{ t('Automatically check for updates') }}</strong> {{ t("in each one's AdGuard Home settings (Settings → General settings), or remove") }} <span class="mono">--no-check-update</span> {{ t('from how it is started. Docker servers are excluded — see below.') }}
     </div>
 
     <div v-if="!data.enabled" class="alert alert-error">
-      Automatic updates are switched off for the whole app (<span class="mono">AUTO_UPDATE_ENABLED=false</span>).
-      You can still update servers by hand from this page.
+      {{ t('Automatic updates are switched off for the whole app') }} (<span class="mono">AUTO_UPDATE_ENABLED=false</span>).
+      {{ t('You can still update servers by hand from this page.') }}
     </div>
 
     <div class="card" style="margin-bottom:24px">
       <div class="card-header">
-        <h2>Schedule</h2>
-        <span class="muted">last run: {{ fmt(data.last_run) }}</span>
+        <h2>{{ t('Schedule') }}</h2>
+        <span class="muted">{{ t('last run: {date}', { date: fmt(data.last_run) }) }}</span>
       </div>
       <div style="padding:16px">
         <p style="margin-top:0">
-          Eligible servers are checked every
+          {{ t('Eligible servers are checked every') }}
           <strong>{{ Math.round(data.interval_seconds / 60) }} min</strong>
           <template v-if="data.window">
-            and upgraded only between <strong>{{ data.window }} UTC</strong>
+            {{ t('and upgraded only between') }} <strong>{{ data.window }} UTC</strong>
             (<span :class="data.in_window ? 'badge synced' : 'badge offline'">
-              {{ data.in_window ? 'in window now' : 'outside the window now' }}
+              {{ data.in_window ? t('in window now') : t('outside the window now') }}
             </span>).
           </template>
-          <template v-else>, at <strong>any time of day</strong>.</template>
-          A failed attempt is retried after {{ data.retry_hours }}h.
+          <template v-else>, {{ t('at') }} <strong>{{ t('any time of day') }}</strong>.</template>
+          {{ t('A failed attempt is retried after {n}h.', { n: data.retry_hours }) }}
         </p>
         <div class="hint">
-          Upgrading restarts AdGuard Home, which briefly stops DNS resolution on that server.
-          Set <span class="mono">AUTO_UPDATE_WINDOW</span> to confine it to a maintenance window,
-          and keep at least one server per zone on a different schedule.
+          {{ t('Upgrading restarts AdGuard Home, which briefly stops DNS resolution on that server. Set') }} <span class="mono">AUTO_UPDATE_WINDOW</span> {{ t('to confine it to a maintenance window, and keep at least one server per zone on a different schedule.') }}
         </div>
       </div>
     </div>
 
     <div class="card" style="margin-bottom:24px">
-      <div class="card-header"><h2>Servers</h2></div>
+      <div class="card-header"><h2>{{ t('Servers') }}</h2></div>
       <table>
         <thead><tr>
-          <th>Server</th><th>Zone</th><th>Installed</th><th>Current</th><th>Available</th>
-          <th>Auto-update</th><th>Last attempt</th><th></th>
+          <th>{{ t('Server') }}</th><th>{{ t('Zone') }}</th><th>{{ t('Installed') }}</th><th>{{ t('Current') }}</th><th>{{ t('Available') }}</th>
+          <th>{{ t('Auto-update') }}</th><th>{{ t('Last attempt') }}</th><th></th>
         </tr></thead>
         <tbody>
           <tr v-for="s in servers" :key="s.id">
             <td>
               <strong>{{ s.name }}</strong>
-              <span v-if="!s.enabled" class="badge offline" style="margin-left:6px">disabled</span>
+              <span v-if="!s.enabled" class="badge offline" style="margin-left:6px">{{ t('disabled') }}</span>
               <div v-if="s.update_error" class="hint" style="color:var(--red)">{{ s.update_error }}</div>
               <div v-else-if="s.skip_reason && s.auto_update" class="hint">{{ s.skip_reason }}</div>
             </td>
             <td><ZoneBadge :id="s.zone_id" :label="zoneName(s.zone_id)" /></td>
             <td>
               <span v-if="s.install_method" class="badge global">
-                {{ s.install_method === 'docker' ? 'Docker' : 'Bare-metal' }}
+                {{ s.install_method === 'docker' ? 'Docker' : t('Bare-metal') }}
               </span>
-              <span v-else class="muted">unknown</span>
+              <span v-else class="muted">{{ t('unknown') }}</span>
             </td>
             <td class="mono">{{ s.version || '—' }}</td>
             <td>
               <span v-if="s.update_available" class="badge drift">↑ {{ s.latest_version }}</span>
               <span v-else-if="agentDocker(s)" class="badge global"
-                    title="The AdGuard Docker image runs with --no-check-update, so it cannot report releases. The agent on this host pulls the image and recreates the container when asked, or on the schedule when auto-update is on.">
-                via agent
+:title="t('The AdGuard Docker image runs with --no-check-update, so it cannot report releases. The agent on this host pulls the image and recreates the container when asked, or on the schedule when auto-update is on.')">
+                {{ t('via agent') }}
               </span>
               <span v-else-if="s.update_check_disabled && s.install_method === 'docker'"
                     class="badge global"
-                    title="The AdGuard Docker image runs with --no-check-update, so it cannot report releases. The on-box updater keeps it current.">
-                on-box updater
+:title="t('The AdGuard Docker image runs with --no-check-update, so it cannot report releases. The on-box updater keeps it current.')">
+                {{ t('on-box updater') }}
               </span>
               <span v-else-if="s.update_check_disabled" class="badge offline"
-                    title="AdGuard Home → Settings → General settings → Automatically check for updates (or a --no-check-update flag)">
-                checks disabled
+:title="t('AdGuard Home → Settings → General settings → Automatically check for updates (or a --no-check-update flag)')">
+                {{ t('checks disabled') }}
               </span>
-              <span v-else class="muted">up to date</span>
+              <span v-else class="muted">{{ t('up to date') }}</span>
             </td>
             <td>
               <label class="checkbox-row" style="margin:0">
@@ -259,53 +255,44 @@ onMounted(load)
             <td class="row-actions">
               <button v-if="auth.isEditor" class="btn btn-sm"
                       :disabled="(!s.update_available && !agentDocker(s)) || busy === s.id"
-                      :title="agentDocker(s) ? 'Pull the image and recreate the container through the agent' : ''"
+                      :title="agentDocker(s) ? t('Pull the image and recreate the container through the agent') : ''"
                       @click="runOne(s)">
-                <span v-if="busy === s.id" class="spinner"></span><span>{{ agentDocker(s) && !s.update_available ? 'Pull & recreate' : 'Update now' }}</span>
+                <span v-if="busy === s.id" class="spinner"></span><span>{{ agentDocker(s) && !s.update_available ? t('Pull & recreate') : t('Update now') }}</span>
               </button>
             </td>
           </tr>
-          <tr v-if="!servers.length"><td colspan="8" class="empty">No servers yet.</td></tr>
+          <tr v-if="!servers.length"><td colspan="8" class="empty">{{ t('No servers yet.') }}</td></tr>
         </tbody>
       </table>
     </div>
 
     <div class="card">
-      <div class="card-header"><h2>Docker servers without an agent</h2></div>
+      <div class="card-header"><h2>{{ t('Docker servers without an agent') }}</h2></div>
       <div style="padding:16px">
         <p style="margin-top:0">
-          Hosts enrolled through <router-link to="/provision">Provisioning</router-link> need none of this:
-          their agent pulls the image and recreates the container when you press <strong>Pull &amp; recreate</strong>
-          above, or on the schedule when auto-update is on. The rest of this card is for servers added by URL.
+          {{ t('Hosts enrolled through') }} <router-link to="/provision">{{ t('Provisioning') }}</router-link> {{ t('need none of this: their agent pulls the image and recreates the container when you press') }} <strong>{{ t('Pull & recreate') }}</strong>
+          {{ t('above, or on the schedule when auto-update is on. The rest of this card is for servers added by URL.') }}
         </p>
         <p>
-          A container cannot replace the image it is running from, so AdGuard Home in Docker
-          reports that it cannot update itself and this app will not try. Run the on-box
-          updater on those hosts instead — it pulls the image and recreates the container
-          (keeping its volumes, ports and settings) on a daily timer.
+          {{ t('A container cannot replace the image it is running from, so AdGuard Home in Docker reports that it cannot update itself and this app will not try. Run the on-box updater on those hosts instead — it pulls the image and recreates the container (keeping its volumes, ports and settings) on a daily timer.') }}
         </p>
         <p>
-          The official image also starts AdGuard with <span class="mono">--no-check-update</span>,
-          which overrides the config setting, so these servers report no version information at
-          all and have no <em>Automatically check for updates</em> box in their own UI. Nothing to
-          fix: the updater below is what keeps them current, and their new version shows up here
-          on the next sync after it runs.
+          {{ t('The official image also starts AdGuard with') }} <span class="mono">--no-check-update</span>, {{ t('which overrides the config setting, so these servers report no version information at all and have no') }} <em>{{ t('Automatically check for updates') }}</em> {{ t('box in their own UI. Nothing to fix: the updater below is what keeps them current, and their new version shows up here on the next sync after it runs.') }}
         </p>
         <pre class="mono" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;white-space:pre-wrap;word-break:break-all">{{ data.docker_agent_command }}</pre>
         <button class="btn btn-sm" style="margin-top:10px" @click="copyCommand">
-          {{ copied ? 'Copied!' : 'Copy command' }}
+          {{ copied ? t('Copied!') : t('Copy command') }}
         </button>
         <div class="hint" style="margin-top:12px">
-          Servers provisioned with <strong>auto-update</strong> already have it.
-          Pass <span class="mono">CONTAINER=&lt;name&gt;</span> if the container isn't called
-          <span class="mono">adguardhome</span>, or <span class="mono">UNINSTALL=true</span> to remove it.
+          {{ t('Servers provisioned with') }} <strong>auto-update</strong> {{ t('already have it. Pass') }} <span class="mono">CONTAINER=&lt;name&gt;</span> {{ t("if the container isn't called") }}
+          <span class="mono">adguardhome</span>, {{ t('or') }} <span class="mono">UNINSTALL=true</span> {{ t('to remove it.') }}
         </div>
         <div v-if="delegated.length" class="hint" style="margin-top:12px">
-          Needs it on: {{ delegated.map((s) => s.name).join(', ') }}.
+          {{ t('Needs it on:') }} {{ delegated.map((s) => s.name).join(', ') }}.
         </div>
       </div>
     </div>
   </div>
 
-  <div class="content" v-else><div class="card"><div class="empty">Loading…</div></div></div>
+  <div class="content" v-else><div class="card"><div class="empty">{{ t('Loading…') }}</div></div></div>
 </template>
