@@ -105,18 +105,39 @@ def _check_public(host: str) -> None:
         raise ImportError_(f"cannot resolve {host}")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            raise ImportError_(f"{host} resolves to a non-public address; refusing to fetch it")
+        if settings.lists_allow_private_sources:
+            if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+                raise ImportError_(f"{host} resolves to a loopback or link-local address; refusing to fetch it")
+        elif not ip.is_global:
+            raise ImportError_(
+                f"{host} resolves to a non-public address; refusing to fetch it "
+                "(set LISTS_ALLOW_PRIVATE_SOURCES=true to import from your own network)"
+            )
+
+
+def url_problem(url: str) -> str | None:
+    """Why a source URL is not acceptable, or None."""
+    low = (url or "").strip().lower()
+    if len(url) > 500:
+        return "the URL is too long"
+    if low.startswith("https://"):
+        return None
+    if low.startswith("http://") and settings.lists_allow_private_sources:
+        return None
+    if low.startswith("http://"):
+        return "the URL must start with https:// (set LISTS_ALLOW_PRIVATE_SOURCES=true to allow http from your own network)"
+    return "the URL must start with https://"
 
 
 def download(url: str) -> str:
-    """Fetch a list over HTTPS: public hosts only, a few redirects, size and time capped."""
+    """Fetch a list over HTTPS: public hosts only (unless private sources are allowed), a few redirects, size and time capped."""
     max_bytes = settings.lists_custom_max_mib * 1024 * 1024
     deadline = time.monotonic() + settings.lists_custom_timeout_seconds
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         parts = urlsplit(current)
-        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        scheme_ok = parts.scheme == "https" or (parts.scheme == "http" and settings.lists_allow_private_sources)
+        if not scheme_ok or not parts.hostname or parts.username or parts.password:
             raise ImportError_("only plain https:// URLs without credentials are supported")
         _check_public(parts.hostname)
         try:

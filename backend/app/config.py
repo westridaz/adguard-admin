@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     # Domains that must never be published, comma separated.
     exclude_domains: str = ""
     # Limits for imported (custom) sources.
+    # Off: sources must be https on public addresses. On: plain http and private-network
+    # addresses (your own server, a NAS) are allowed too. Loopback and link-local stay refused.
+    lists_allow_private_sources: bool = False
     lists_custom_max_domains: int = 1000000
     lists_custom_max_mib: int = 100
     lists_custom_timeout_seconds: int = 120

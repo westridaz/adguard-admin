@@ -388,3 +388,20 @@ def _key_of(client, headers, source_id):
     from app.models import ListSource
     with Session(engine) as s:
         return s.get(ListSource, source_id).key
+
+
+def test_private_sources_only_when_allowed(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "lists_allow_private_sources", False)
+    assert "LISTS_ALLOW_PRIVATE_SOURCES" in custom.url_problem("http://10.0.30.205/x.txt")
+    assert custom.url_problem("https://example.com/x.txt") is None
+    with pytest.raises(custom.ImportError_):
+        custom._check_public("10.0.30.205")
+    monkeypatch.setattr(settings, "lists_allow_private_sources", True)
+    assert custom.url_problem("http://10.0.30.205/x.txt") is None
+    assert custom.url_problem("ftp://10.0.30.205/x.txt") is not None
+    custom._check_public("10.0.30.205")
+    with pytest.raises(custom.ImportError_):
+        custom._check_public("127.0.0.1")
+    with pytest.raises(custom.ImportError_):
+        custom._check_public("169.254.169.254")

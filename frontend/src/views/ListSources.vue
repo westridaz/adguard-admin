@@ -154,7 +154,7 @@ async function openHistory(s) {
     <div v-if="formError" class="alert alert-error">{{ formError }}</div>
     <div class="form-row"><label>Name</label><input v-model="form.name" placeholder="Hagezi Pro" /></div>
     <div class="form-row"><label>URL</label><input v-model="form.url" placeholder="https://example.com/list.txt" />
-      <div class="hint">Must be https and a public address.</div></div>
+      <div class="hint">Must be https and a public address. To import from your own network (http, 10.x.x.x), set LISTS_ALLOW_PRIVATE_SOURCES=true in your .env.</div></div>
     <div class="form-row"><label>Type</label>
       <div class="segmented" role="radiogroup" aria-label="Type">
         <button v-for="o in [['blocklist', 'Blocklist'], ['allowlist', 'Allowlist']]" :key="o[0]" type="button" role="radio"

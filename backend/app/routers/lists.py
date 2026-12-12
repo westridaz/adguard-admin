@@ -203,8 +203,9 @@ def create_source(payload: ListSourceCreate, _: RequireEditor, session: SessionD
     except ValidationError as exc:
         raise _bad(exc)
     url = (payload.url or "").strip()
-    if not url.lower().startswith("https://") or len(url) > 500:
-        raise HTTPException(status_code=400, detail="the URL must start with https://")
+    problem = custom.url_problem(url)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     if payload.format not in custom.FORMATS:
         raise HTTPException(status_code=400, detail=f"format must be one of {', '.join(custom.FORMATS)}")
     if len(session.exec(select(ListSource).where(ListSource.kind == SourceKind.custom)).all()) >= 100:
@@ -240,8 +241,9 @@ def update_source(source_id: int, payload: ListSourceUpdate, _: RequireEditor, s
         except ValidationError as exc:
             raise _bad(exc)
     if "url" in data:
-        if not data["url"].strip().lower().startswith("https://") or len(data["url"]) > 500:
-            raise HTTPException(status_code=400, detail="the URL must start with https://")
+        problem = custom.url_problem(data["url"].strip())
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
         src.url = data["url"].strip()
         src.last_attempt_at = None      # fetch the new address at the next pass
     if "format" in data:
