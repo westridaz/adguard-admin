@@ -130,4 +130,12 @@ export default {
   'server': 'server',
   'host': 'host',
   'load balancer': 'loadbalancer',
+  'VIP backup': 'VIP-reserve',
+  'N/A': 'n.v.t.',
+  'No balancer in this zone': 'Geen balancer in deze zone',
+  'standby': 'stand-by',
+  'offline': 'offline',
+  'Active': 'Actief',
+  'Standby': 'Stand-by',
+  'Offline': 'Offline',
 }

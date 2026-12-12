@@ -107,6 +107,11 @@ function zoneCard(z) {
   // An offline balancer's last report still says owner; ignore that stale claim.
   const owner = zoneLbs.find((l) => l.status === 'online' && l.keepalived_state?.vip_owner) || null
   const src = owner || zoneLbs[0] || null
+  // The balancers that do not hold the VIP: ready to take over (online) or not (offline).
+  const members = [...zoneLbs].sort((a, b) => (b === owner) - (a === owner)).map((l) => ({
+    name: agentName(l.agent_id) || l.name,
+    role: l === owner ? 'active' : l.status === 'online' ? 'standby' : 'offline',
+  }))
   const backends = src?.backends || []
   const t = zoneTraffic(z.id)
   const zoneServers = servers.value.filter((s) => s.zone_id === z.id && s.enabled !== false)
@@ -114,6 +119,7 @@ function zoneCard(z) {
     traffic: t,
     owner: owner ? (agentName(owner.agent_id) || owner.name) : null,
     balancers: zoneLbs.length,
+    members,
     mode: zoneLbs[0]?.mode || null,
     backendsUp: backends.filter((b) => b.live?.state === 'up' && !b.live?.drained).length,
     backendsTotal: backends.length,
@@ -202,7 +208,7 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString(locale
       <table class="zone-table">
         <thead>
           <tr>
-            <th>{{ t('Zone') }}</th><th>{{ t('Virtual IPs') }}</th><th>{{ t('VIP owner') }}</th><th>{{ t('Servers') }}</th><th>{{ t('Backends') }}</th>
+            <th>{{ t('Zone') }}</th><th>{{ t('Virtual IPs') }}</th><th>{{ t('Balancers') }}</th><th>{{ t('Servers') }}</th><th>{{ t('Backends') }}</th>
             <th class="num">{{ t('Queries/s') }}</th><th class="num">{{ t('Blocked, 24 h') }}</th><th></th>
           </tr>
         </thead>
@@ -220,11 +226,14 @@ const updatedAt = computed(() => (stats.value ? new Date().toLocaleString(locale
               <span v-if="!z.vip && !z.vip6" class="muted">{{ t('None') }}</span>
             </td>
             <td>
-              <template v-if="z.vip || z.vip6">
-                <strong v-if="zoneCard(z).owner">{{ zoneCard(z).owner }}</strong>
-                <span v-else-if="!zoneCard(z).balancers" class="tone-amber">{{ t('No balancer') }}</span>
-                <span v-else class="tone-red">{{ t('No owner') }}</span>
-              </template>
+              <div v-if="(z.vip || z.vip6) && zoneCard(z).members.length" class="lb-members">
+                <div v-for="m in zoneCard(z).members" :key="m.name" class="lb-member">
+                  <strong>{{ m.name }}</strong>
+                  <span class="badge" :class="m.role === 'active' ? 'synced' : m.role === 'offline' ? 'error' : 'offline'">{{ t(m.role === 'active' ? 'Active' : m.role === 'offline' ? 'Offline' : 'Standby') }}</span>
+                </div>
+                <div v-if="!zoneCard(z).owner" class="tone-red lb-noowner">{{ t('No owner') }}</div>
+              </div>
+              <span v-else-if="!zoneCard(z).balancers" class="muted" :title="t('No balancer in this zone')">{{ t('N/A') }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td :class="zoneCard(z).servers && zoneCard(z).serversOnline < zoneCard(z).servers ? 'tone-amber' : ''">

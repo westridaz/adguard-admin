@@ -834,3 +834,9 @@ a.stat-tile:hover { background: var(--hover); }
 .lang-short { width: 34px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
 .lang-item.on .lang-short { color: var(--primary); }
 .login-tools { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+
+.lb-members { display: flex; flex-wrap: wrap; gap: 6px 20px; min-width: 250px; }
+.lb-member { white-space: nowrap; }
+.lb-member { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.lb-noowner { flex-basis: 100%; font-size: 12px; }
+@media (min-width: 1100px) { .lb-members { flex-wrap: nowrap; } }
